@@ -5,17 +5,17 @@ type ThreadMetadata = {
     name?: string;
     tags?: string[];
     note?: string;
-    size?: number;
     length?: number;
     chars?: number;
     starred?: boolean;
 };
 
 /**
- * Stores and retrieves per-thread metadata (name, tags, note, size).
+ * Stores and retrieves per-thread metadata (name, tags, note, star, counts).
  */
 class ThreadMetadataService {
-    private readonly prefix = '__tagalyst_thread__';
+    static readonly PREFIX = '__tagalyst_thread__';
+    private queue: Promise<unknown> = Promise.resolve();
 
     constructor(private readonly storage: StorageService) { }
 
@@ -32,29 +32,25 @@ class ThreadMetadataService {
         await this.storage.write({ [key]: meta || {} });
     }
 
-    async updateSize(threadId: string, size: number): Promise<void> {
-        if (!threadId) return;
-        const existing = await this.read(threadId);
-        existing.size = size;
-        await this.write(threadId, existing);
-    }
-
-    async updateLength(threadId: string, length: number): Promise<void> {
-        if (!threadId) return;
-        const existing = await this.read(threadId);
-        existing.length = length;
-        await this.write(threadId, existing);
-    }
-
-    async updateChars(threadId: string, chars: number): Promise<void> {
-        if (!threadId) return;
-        const existing = await this.read(threadId);
-        existing.chars = chars;
-        await this.write(threadId, existing);
+    /**
+     * Applies a change to the stored record and returns the result. Updates run one after the
+     * other, so that the render loop's counts cannot overwrite a star or tag saved meanwhile.
+     * Nothing is written when nothing changed.
+     */
+    update(threadId: string, change: (meta: ThreadMetadata) => void): Promise<ThreadMetadata> {
+        const task = this.queue.then(async () => {
+            const meta = await this.read(threadId);
+            const before = JSON.stringify(meta);
+            change(meta);
+            if (JSON.stringify(meta) !== before) await this.write(threadId, meta);
+            return meta;
+        });
+        this.queue = task.catch(() => undefined);
+        return task;
     }
 
     private buildKey(threadId: string) {
-        return `${this.prefix}${threadId}`;
+        return `${ThreadMetadataService.PREFIX}${threadId}`;
     }
 }
 

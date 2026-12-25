@@ -8,7 +8,7 @@
     "watch": "tsc -b --watch --preserveWatchOutput",
     "test": "jest",
     "test:watch": "jest --watch",
-    "test:e2e": "jest --runInBand test/e2e/puppeteer-smoke.test.ts",
+    "test:e2e": "npm run build && jest --runInBand test/e2e",
     "dist": "npm run clean && npm run build && node scripts/build.js"
   },
   "devDependencies": {

@@ -1,4 +1,5 @@
 /// <reference path="./constants.ts" />
+/// <reference path="./services/shadow-host.ts" />
 /**
  * Grab bag of DOM-safe utilities used throughout the content script.
  */
@@ -40,6 +41,15 @@ namespace Utils {
         sel.addRange(range);
     }
 
+    /**
+     * The element an event really came from. Outside the overlay's shadow root, evt.target is
+     * only the overlay host.
+     */
+    export function eventOrigin(evt: Event): Element | null {
+        const origin = evt.composedPath?.()[0] ?? evt.target;
+        return origin instanceof Element ? origin : null;
+    }
+
     export function mountFloatingEditor(editor: HTMLElement, anchor: HTMLElement): () => void {
         editor.classList.add('ext-floating-editor');
         markExtNode(editor);
@@ -56,13 +66,11 @@ namespace Utils {
             const rect = anchor.getBoundingClientRect();
             const width = Math.min(420, window.innerWidth - 32);
             editor.style.width = `${width}px`;
-            const baseTop = window.scrollY + rect.top + 16;
-            const maxTop = window.scrollY + window.innerHeight - editor.offsetHeight - 16;
-            const top = clamp(baseTop, window.scrollY + 16, maxTop);
-            const baseLeft = window.scrollX + rect.right - width;
-            const minLeft = window.scrollX + 16;
-            const maxLeft = window.scrollX + window.innerWidth - width - 16;
-            const left = clamp(baseLeft, minLeft, maxLeft);
+            const baseTop = rect.top + 16;
+            const maxTop = window.innerHeight - editor.offsetHeight - 16;
+            const top = clamp(baseTop, 16, maxTop);
+            const baseLeft = rect.right - width;
+            const left = clamp(baseLeft, 16, window.innerWidth - width - 16);
             editor.style.top = `${top}px`;
             editor.style.left = `${left}px`;
         };
@@ -81,6 +89,18 @@ namespace Utils {
         };
     }
 
+    /** Shows a short message over the page. */
+    export function notify(text: string) {
+        shadowHostService.removeById('ext-notice');
+        const notice = document.createElement('div');
+        notice.id = 'ext-notice';
+        notice.setAttribute('role', 'status');
+        notice.textContent = text;
+        markExtNode(notice);
+        shadowHostService.append(notice);
+        setTimeout(() => notice.remove(), 6000);
+    }
+
     /**
      * Generates a thread-level key using the conversation ID when available.
      */
@@ -92,11 +112,54 @@ namespace Utils {
         return hashString(document.title + location.host);
     }
 
+    /*
+     * ChatGPT marks messages in one of two ways. Everything that depends on it is here.
+     * - data-message-author-role + data-message-id (until autumn 2026, still served to some)
+     * - data-chatgpt-search-unit-key="<turn>:user|assistant", with the message id in
+     *   data-chatgpt-search-message-ids or, for answers, data-chatgpt-selection-message-id
+     */
+    const LEGACY_MESSAGE = '[data-message-author-role]';
+    const UNIT_MESSAGE = '[data-chatgpt-search-unit-key$=":user"], [data-chatgpt-search-unit-key$=":assistant"]';
+
+    /** Messages in document order, without those of a previous chat that the site keeps hidden. */
+    export function findMessages(root: ParentNode): HTMLElement[] {
+        const legacy = root.querySelectorAll<HTMLElement>(LEGACY_MESSAGE);
+        const found = legacy.length ? legacy : root.querySelectorAll<HTMLElement>(UNIT_MESSAGE);
+        return Array.from(found).filter(el =>
+            (el as any).checkVisibility?.() !== false || getComputedStyle(el).display === 'contents');
+    }
+
+    export function closestMessage(node: Node | null): HTMLElement | null {
+        const el = node instanceof Element ? node : node?.parentElement;
+        return el?.closest<HTMLElement>(LEGACY_MESSAGE) || el?.closest<HTMLElement>(UNIT_MESSAGE) || null;
+    }
+
+    export function isMessage(el: Element) {
+        return el.matches(LEGACY_MESSAGE) || el.matches(UNIT_MESSAGE);
+    }
+
+    export function getMessageRole(el: Element) {
+        return el.getAttribute('data-message-author-role')
+            || el.getAttribute('data-chatgpt-search-unit-key')?.split(':').pop()
+            || 'unknown';
+    }
+
     /**
      * Returns the DOM-provided message UUID if available.
      */
-    export function getMessageId(el: Element | null) {
-        return el?.getAttribute?.('data-message-id') || null;
+    export function getMessageId(el: Element | null): string | null {
+        if (!el?.getAttribute) return null;
+        const own = el.getAttribute('data-message-id');
+        if (own) return own;
+        const unit = el.getAttribute('data-chatgpt-search-unit-key');
+        if (!unit) return null;
+        for (const name of ['data-chatgpt-search-message-ids', 'data-message-id', 'data-chatgpt-selection-message-id']) {
+            const value = el.getAttribute(name) || el.querySelector(`[${name}]`)?.getAttribute(name);
+            const id = value?.match(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/i)?.[0] || value?.split(/[\s,]+/)[0];
+            if (id) return id;
+        }
+        // "fallback-turn-3" counts from what is loaded and changes with it.
+        return unit.startsWith('fallback-') ? null : unit;
     }
 
     /**
@@ -106,8 +169,10 @@ namespace Utils {
         const domId = getMessageId(el);
         if (domId) return domId;
         const text = normalizeText(el.innerText).slice(0, 4000); // perf cap
-        const idx = Array.prototype.indexOf.call(el.parentElement?.children || [], el);
-        return hashString(text + "|" + idx);
+        const place = el.hasAttribute('data-chatgpt-search-unit-key')
+            ? getMessageRole(el) // the position changes as the site unloads messages
+            : Array.prototype.indexOf.call(el.parentElement?.children || [], el);
+        return hashString(text + "|" + place);
     }
 
     /**
@@ -145,14 +210,10 @@ namespace Utils {
      * Determines whether a mutation record affects host content rather than extension nodes.
      */
     export function mutationTouchesExternal(record: MutationRecord) {
-        if (!isExtensionNode(record.target)) return true;
-        for (const node of record.addedNodes) {
-            if (!isExtensionNode(node)) return true;
-        }
-        for (const node of record.removedNodes) {
-            if (!isExtensionNode(node)) return true;
-        }
-        return false;
+        if (isExtensionNode(record.target)) return false;
+        // Our own insertions into site nodes don't count; the site removing our nodes does.
+        const added = Array.from(record.addedNodes);
+        return !added.length || record.removedNodes.length > 0 || !added.every(isExtensionNode);
     }
 
     /**

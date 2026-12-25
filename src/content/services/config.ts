@@ -26,7 +26,6 @@ class ConfigService {
     apply(obj?: Partial<typeof contentDefaultConfig>) {
         config = { ...contentDefaultConfig, ...(obj || {}) };
         this.loaded = true;
-        this.enforceState();
         this.notify();
         this.scheduler.request();
         return config;
@@ -117,13 +116,6 @@ class ConfigService {
      */
     private notify() {
         this.listeners.forEach(listener => listener(config));
-    }
-
-    /**
-     * Ensures derived state (focus mode/tag selection) stays valid when config disables features.
-     */
-    private enforceState() {
-
     }
 } // ConfigService
 

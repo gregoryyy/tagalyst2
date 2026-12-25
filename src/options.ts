@@ -177,7 +177,10 @@ class OptionsController {
                 setStatus(this.statusEl, 'Popup blocked');
                 return;
             }
-            newWin.document.write(`<pre style="font-family:monospace; white-space:pre; margin:0; padding:16px;">${serialized.replace(/</g, '&lt;')}</pre>`);
+            const pre = newWin.document.createElement('pre');
+            pre.style.cssText = 'font-family:monospace;white-space:pre;margin:0;padding:16px;';
+            pre.textContent = serialized;
+            newWin.document.body.replaceChildren(pre);
             newWin.document.title = 'Tagalyst Storage';
         });
 
@@ -228,6 +231,8 @@ class OptionsController {
             try {
                 const text = await file.text();
                 const data = JSON.parse(text);
+                // Check before clearing: a wrong file must not cost the user their data.
+                if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Not a Tagalyst export');
                 await tagalystStorage.clear();
                 await tagalystStorage.write(data);
                 const cfg = await getConfig();

@@ -73,7 +73,11 @@ class EditorController {
         input.focus();
         Utils.placeCaretAtEnd(input);
 
+        const outsideTag = (evt: MouseEvent) => {
+            if (!editor.contains(Utils.eventOrigin(evt))) cancel();
+        };
         const cleanup = () => {
+            document.removeEventListener('mousedown', outsideTag, true);
             detachFloating();
             editor.remove();
             messageEl.classList.remove('ext-tag-editing');
@@ -99,18 +103,12 @@ class EditorController {
             if (evt.key === 'Escape') {
                 evt.preventDefault();
                 cancel();
-            } else if (evt.key === 'Enter' && !evt.shiftKey) {
+            } else if (evt.key === 'Enter' && !evt.shiftKey && !evt.isComposing) {
                 evt.preventDefault();
                 save();
             }
         });
         editor.addEventListener('mousedown', evt => evt.stopPropagation());
-        const outsideTag = (evt: MouseEvent) => {
-            if (!editor.contains(evt.target as Node)) {
-                cancel();
-                document.removeEventListener('mousedown', outsideTag, true);
-            }
-        };
         document.addEventListener('mousedown', outsideTag, true);
 
         this.activeTagEditor = { message: messageEl, cleanup };
@@ -147,7 +145,11 @@ class EditorController {
         if (!input) return () => { editor.remove(); };
         input.value = opts.value || '';
         const detachFloating = Utils.mountFloatingEditor(editor, opts.anchor);
+        const outside = (evt: MouseEvent) => {
+            if (!editor.contains(Utils.eventOrigin(evt))) cancel();
+        };
         const cleanup = () => {
+            document.removeEventListener('mousedown', outside, true);
             detachFloating();
             editor.remove();
             opts.onCleanup?.();
@@ -168,7 +170,7 @@ class EditorController {
             if (evt.key === 'Escape') {
                 evt.preventDefault();
                 cancel();
-            } else if (opts.saveOnEnter && evt.key === 'Enter' && !evt.shiftKey && !evt.metaKey && !evt.ctrlKey && !evt.altKey) {
+            } else if (opts.saveOnEnter && !evt.isComposing && evt.key === 'Enter' && !evt.shiftKey && !evt.metaKey && !evt.ctrlKey && !evt.altKey) {
                 evt.preventDefault();
                 save();
             } else if (opts.saveOnCtrlEnter && (evt.metaKey || evt.ctrlKey) && evt.key === 'Enter') {
@@ -177,12 +179,6 @@ class EditorController {
             }
         });
         editor.addEventListener('mousedown', evt => evt.stopPropagation());
-        const outside = (evt: MouseEvent) => {
-            if (!editor.contains(evt.target as Node)) {
-                cancel();
-                document.removeEventListener('mousedown', outside, true);
-            }
-        };
         document.addEventListener('mousedown', outside, true);
         input.focus();
         input.select();
@@ -243,7 +239,3 @@ type HighlightRange = {
     range: Range;
     rects: DOMRect[];
 };
-
-/**
- * Handles CSS highlighter interactions, selection menus, and hover annotations.
- */

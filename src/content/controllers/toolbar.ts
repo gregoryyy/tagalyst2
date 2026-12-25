@@ -22,14 +22,6 @@ class ToolbarController {
     private get threadActions() { return this.deps.threadActions; }
     private get highlighter() { return this.deps.highlightController; }
     private get overview() { return this.deps.overviewRulerController; }
-    private readonly debugFlag = '__tagalystDebugToolbar';
-    private isDebugEnabled() { return (globalThis as any)[this.debugFlag] === true; }
-    private log(label: string, data?: Record<string, unknown>) {
-        if (!this.isDebugEnabled()) return;
-        const payload = data ? ['[tagalyst][toolbar]', label, data] : ['[tagalyst][toolbar]', label];
-        // eslint-disable-next-line no-console
-        console.info(...payload);
-    }
     /**
      * Ensures the target still belongs to the current transcript container.
      */
@@ -45,10 +37,8 @@ class ToolbarController {
      * Creates the page-level navigation/collapse/export controls.
      */
     ensurePageControls(container: HTMLElement, threadKey: string) {
-        this.log('page-controls:ensure', { threadKey });
         const existing = shadowHostService.getById('ext-page-controls');
         if (existing) {
-            this.log('page-controls:reuse', { threadKey });
             return existing;
         }
         const box = document.createElement('div');
@@ -131,6 +121,17 @@ class ToolbarController {
         focusController.setPageControls(controlsState);
     }
 
+    restoreCollapse(adapter: MessageAdapter) {
+        this.threadActions.restoreCollapse(adapter);
+    }
+
+    /** Removes the page controls and every message toolbar. */
+    removeAll() {
+        shadowHostService.removeById('ext-page-controls');
+        focusController.setPageControls(null);
+        document.querySelectorAll('.ext-toolbar-row').forEach(row => row.remove());
+    }
+
     private scrollToNode(container: HTMLElement, idx: number, block: ScrollLogicalPosition = 'start', list?: HTMLElement[]) {
         const nodes = list || this.threadDom.getNavigationNodes(container);
         if (!nodes.length) return;
@@ -140,14 +141,10 @@ class ToolbarController {
     }
 
     private scrollFocus(delta: number) {
-        const adapters = focusController.getMatches();
-        if (adapters.length) {
-            const idx = this.focus.adjustNav(delta, adapters.length);
-            if (idx < 0 || idx >= adapters.length) return;
-            const target = adapters[idx];
-            if (target) {
-                this.scrollElementToToolbar(target.element, 'smooth');
-            }
+        const matches = focusController.getMatches();
+        if (matches.length) {
+            const target = matches[this.focus.adjustNav(delta, matches.length)];
+            if (target) this.overview.scrollToMessage(target);
             return;
         }
         if (this.focus.getMode() !== FOCUS_MODES.STARS) return;
@@ -195,15 +192,12 @@ class ToolbarController {
      * Injects (or refreshes) a per-message toolbar with actions and badges.
      */
     injectToolbar(el: HTMLElement, threadKey: string) {
-        this.log('toolbar:inject', { threadKey, hasExisting: !!el.querySelector('.ext-toolbar') });
         let toolbar = el.querySelector<HTMLElement>('.ext-toolbar');
         if (toolbar) {
             if (toolbar.dataset.threadKey !== threadKey) {
-                this.log('toolbar:stale-remove', { prevKey: toolbar.dataset.threadKey, nextKey: threadKey });
                 toolbar.closest('.ext-toolbar-row')?.remove();
                 toolbar = null;
             } else {
-                this.log('toolbar:reuse', { threadKey });
                 this.threadActions.updateCollapseVisibility(el);
                 return;
             }
@@ -246,7 +240,6 @@ class ToolbarController {
                 await this.storage.writeMessage(threadKey, adapter, cur);
                 this.updateBadges(el, threadKey, cur, adapter);
                 focusController.updateControlsUI();
-                this.overview.refreshMarkers();
             };
         }
         if (tagBtn) tagBtn.onclick = () => { if (this.hasOwnership(el)) this.editor.openTagEditor(el, threadKey); };
@@ -272,7 +265,10 @@ class ToolbarController {
             if (wrap) wrap.remove();
             return;
         }
-        if (typeof pairIndex !== 'number') return;
+        if (typeof pairIndex !== 'number') {
+            el.querySelector('.ext-pair-number-wrap')?.remove();
+            return;
+        }
         const row = el.querySelector<HTMLElement>('.ext-toolbar-row');
         if (!row) return;
         let wrap = row.querySelector<HTMLElement>('.ext-pair-number-wrap');
@@ -313,7 +309,9 @@ class ToolbarController {
         } else if (badge.nextElementSibling !== toolbar) {
             row.insertBefore(badge, toolbar);
         }
-        badge.textContent = this.formatLength(length);
+        const label = this.formatLength(length);
+        if (badge.textContent === label) return;
+        badge.textContent = label;
         badge.setAttribute('aria-label', `${length.toLocaleString()} characters`);
         badge.title = `${length.toLocaleString()} characters`;
     }
@@ -340,8 +338,15 @@ class ToolbarController {
         const starred = !!cur.starred;
         el.classList.toggle('ext-starred', starred);
 
-        badges.innerHTML = '';
         const tags = Array.isArray(cur.tags) ? cur.tags : [];
+        const signature = JSON.stringify([tags, cur.note]);
+        if (badges.dataset.signature === signature) {
+            this.highlighter.applyHighlights(el, cur.highlights, adapterRef, threadKey);
+            focusController.updateMessageButton(el, meta);
+            return;
+        }
+        badges.dataset.signature = signature;
+        badges.innerHTML = '';
         for (const t of tags) {
             const span = document.createElement('span');
             span.className = 'ext-badge';
@@ -363,8 +368,3 @@ class ToolbarController {
 } // ToolbarController
 
 (globalThis as any).ToolbarController = ToolbarController;
-
-
-/**
- * Provides DOM mutations for collapsing/expanding message rows.
- */

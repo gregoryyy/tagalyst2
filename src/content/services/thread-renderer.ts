@@ -6,23 +6,13 @@
 /// <reference path="./render-scheduler.ts" />
 /// <reference path="./thread-metadata.ts" />
 /// <reference path="./transcript.ts" />
+/// <reference path="./thread-index.ts" />
 /// <reference path="../state/message-meta.ts" />
 /// <reference path="../controllers/toolbar.ts" />
 /// <reference path="../controllers/overview-ruler.ts" />
 /// <reference path="../controllers/thread-metadata.ts" />
 /// <reference path="./config.ts" />
 /// <reference path="../state/focus.ts" />
-
-const BOOTSTRAP_TIMING_FLAG_NAME = '__tagalystDebugBootstrap';
-const isRenderTimingEnabled = () => (globalThis as any)[BOOTSTRAP_TIMING_FLAG_NAME] === true;
-const logRenderTiming = (label: string, startedAt?: number | null, data?: Record<string, unknown>) => {
-    if (!isRenderTimingEnabled()) return;
-    const base = typeof startedAt === 'number' ? startedAt : performance.now();
-    const elapsed = Math.round(performance.now() - base);
-    const parts: any[] = ['[tagalyst][bootstrap]', label, `+${elapsed}ms`];
-    if (data) parts.push(data);
-    console.info(...parts);
-};
 
 /**
  * Central render loop for thread UI. Coalesces refreshes through a single scheduler
@@ -36,11 +26,8 @@ class ThreadRenderService {
     private running = false;
     private queued = false;
     private generation = 0;
-    private currentSearchQuery = '';
-    private bootstrapStartedAt: number | null = null;
-    private loggedFirstRender = false;
-    private retryScheduled = false;
-    private readonly searchHighlightState = new WeakMap<HTMLElement, string>();
+    private failures = 0;
+    private static readonly SEARCH_HIGHLIGHT = 'tagalyst-search';
 
     constructor(
         private readonly scheduler: RenderScheduler,
@@ -57,6 +44,7 @@ class ThreadRenderService {
         private readonly messageMetaRegistry: MessageMetaRegistry,
         private readonly threadMetadataService: ThreadMetadataService,
         private readonly threadMetadataController: ThreadMetadataController,
+        private readonly threadIndex: ThreadIndex = new ThreadIndex(),
     ) { }
 
     /**
@@ -68,20 +56,9 @@ class ThreadRenderService {
         this.threadId = ctx.threadId;
         this.threadKey = ctx.threadKey;
         this.threadAdapter = ctx.adapter;
-        if (this.bootstrapStartedAt === null) {
-            this.bootstrapStartedAt = performance.now();
-        }
-        this.loggedFirstRender = false;
+        this.failures = 0;
         const token = this.generation;
         this.scheduler.setRenderer(() => this.runRender(token));
-    }
-
-    /**
-     * Propagates the bootstrap start time for render timing logs.
-     */
-    setBootstrapStart(startedAt: number) {
-        this.bootstrapStartedAt = startedAt;
-        this.loggedFirstRender = false;
     }
 
     /**
@@ -93,16 +70,16 @@ class ThreadRenderService {
         this.threadId = null;
         this.threadKey = null;
         this.threadAdapter = null;
-        this.running = false;
         this.queued = false;
-        this.bootstrapStartedAt = null;
-        this.loggedFirstRender = false;
+        this.threadIndex.reset();
+        this.paintSearch([]);
     }
 
     /**
      * Queues a render pass via the scheduler.
      */
     requestRender() {
+        if (!this.container) return;
         const token = this.generation;
         this.scheduler.request(() => this.runRender(token));
     }
@@ -118,10 +95,6 @@ class ThreadRenderService {
         }
     }
 
-    hasActiveContainer() {
-        return !!this.container;
-    }
-
     private async runRender(token: number) {
         if (token !== this.generation) return;
         if (!this.container || !this.threadKey) return;
@@ -133,7 +106,8 @@ class ThreadRenderService {
         try {
             do {
                 this.queued = false;
-                await this.renderOnce(token);
+                // A new thread may have been attached while this pass was waiting for storage.
+                await this.renderOnce(this.generation);
             } while (this.queued);
         } catch (err) {
             this.reportRenderError(err, 'runRender');
@@ -146,68 +120,62 @@ class ThreadRenderService {
     private async renderOnce(token: number) {
         if (token !== this.generation) return;
         if (!this.container || !this.threadKey) return;
-        if (!this.loggedFirstRender) {
-            logRenderTiming('render:first', this.bootstrapStartedAt, { threadId: this.threadId, threadKey: this.threadKey });
-            this.loggedFirstRender = true;
-        }
         try {
             const transcript = this.transcriptService.buildTranscript(this.container, this.threadAdapter);
-            const messageCount = transcript.messages.length;
-            const promptCount = transcript.pairs.length;
-            const charCount = transcript.messages.reduce((sum, msg) => sum + (msg.text?.length || 0), 0);
             const searchQuery = this.focusService.getSearchQuery();
             const entries = transcript.messages.map(message => ({
                 adapter: message.adapter,
                 el: message.adapter.element,
                 key: message.adapter.storageKey(this.threadKey!),
-                pairIndex: transcript.pairIndexByMessage.get(message.adapter) ?? null,
             }));
-            await this.syncThreadMetadata(promptCount, charCount);
             if (!entries.length) return;
             const keys = entries.map(e => e.key);
             const store = await this.storageService.read(keys);
+            if (token !== this.generation) return;
+            this.updateIndex(entries.map(({ adapter, key }) => ({ adapter, value: store[key] || {} })));
+            // Without the start of the thread, numbers would be wrong and change on scrolling up.
+            const numbered = this.threadIndex.complete;
+            const pairIndexes = new Map(this.threadIndex.items.map(item => [item.key, item.pairIndex]));
+            const searchRanges: Range[] = [];
             const tagCounts = new Map<string, number>();
             this.messageMetaRegistry.clear();
             const navEnabled = this.configService.isNavToolbarEnabled ? this.configService.isNavToolbarEnabled() : true;
-            if (!navEnabled) {
-                const host = (globalThis as any).shadowHostService;
-                if (host?.removeById) host.removeById('ext-page-controls');
-                else document.getElementById('ext-page-controls')?.remove();
-                document.querySelectorAll('.ext-toolbar-row').forEach(tb => tb.remove());
-            }
-            for (const { adapter: messageAdapter, el, key, pairIndex } of entries) {
+            for (const { adapter: messageAdapter, el, key } of entries) {
+                const pairIndex = pairIndexes.get(messageAdapter.key) ?? null;
                 if (navEnabled) {
                     this.toolbar.injectToolbar(el, this.threadKey!);
-                    this.toolbar.updatePairNumber(messageAdapter, typeof pairIndex === 'number' ? pairIndex : null);
+                    this.toolbar.updatePairNumber(messageAdapter, numbered ? pairIndex : null);
                     this.toolbar.updateMessageLength(messageAdapter);
+                    this.toolbar.restoreCollapse?.(messageAdapter);
                 }
                 const value = store[key] || {};
                 const meta = { key, value, pairIndex, adapter: messageAdapter };
                 this.messageMetaRegistry.update(el, meta);
                 const isSearchHit = !!searchQuery && this.focusService.isSearchHit(meta as any, el);
                 el.classList.toggle('ext-search-hit', isSearchHit);
-                this.applySearchHighlight(el, isSearchHit ? searchQuery : '');
-                if (value && Array.isArray(value.tags)) {
-                    for (const t of value.tags) {
-                        if (!t) continue;
-                        tagCounts.set(t, (tagCounts.get(t) || 0) + 1);
-                    }
-                }
+                if (isSearchHit) searchRanges.push(...this.findText(el, searchQuery));
                 this.toolbar.updateBadges(el, this.threadKey!, value, messageAdapter);
             }
+            this.threadIndex.items.forEach(({ value }) => value.tags?.forEach(tag => {
+                if (tag) tagCounts.set(tag, (tagCounts.get(tag) || 0) + 1);
+            }));
             const sortedTags = Array.from(tagCounts.entries())
                 .map(([tag, count]) => ({ tag, count }))
                 .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
-            this.topPanelController.updateTagList(sortedTags);
+            this.paintSearch(searchRanges);
+            if (this.configService.isSearchEnabled() || this.configService.areTagsEnabled()) {
+                this.topPanelController.updateTagList(sortedTags);
+            }
             this.focusController.refreshButtons();
             this.overviewRulerController.setExpandable(this.configService.doesOverviewExpand());
             if (this.configService.isOverviewEnabled() && entries.length) {
-                this.overviewRulerController.update(this.container, entries);
+                this.overviewRulerController.update(this.container);
             } else {
                 this.overviewRulerController.reset();
             }
             this.topPanelController.updateSearchResultCount();
-            this.currentSearchQuery = searchQuery;
+            this.failures = 0;
+            await this.syncThreadMetadata();
         } catch (err) {
             this.reportRenderError(err, 'renderOnce');
             this.queued = false;
@@ -215,69 +183,72 @@ class ThreadRenderService {
         }
     }
 
-    private async syncThreadMetadata(promptCount: number, charCount: number) {
+    /** Tells the index which part of the thread is in the page. */
+    private updateIndex(messages: MountedMessage[]) {
+        const scroll = new ScrollSpace(ScrollSpace.findScroller(this.container));
+        const virtual = scroll.el.matches('[data-app-action-timeline-scroll]');
+        // Known to unload messages: demand the edge itself. Otherwise allow for headers and padding.
+        const slack = virtual ? 200 : window.innerHeight;
+        const first = messages[0].adapter.element.getBoundingClientRect();
+        const last = messages[messages.length - 1].adapter.element.getBoundingClientRect();
+        this.threadIndex.merge(
+            messages,
+            scroll.toOffset(first.top) <= slack,
+            scroll.height - scroll.toOffset(last.bottom) <= slack,
+        );
+        if (virtual) this.threadIndex.keepMarkdown();
+    }
+
+    private async syncThreadMetadata() {
         if (!this.threadId) return;
-        const desiredLength = typeof promptCount === 'number' && promptCount >= 0 ? promptCount : 0;
-        const desiredChars = typeof charCount === 'number' && charCount >= 0 ? charCount : 0;
-        await this.threadMetadataService.updateLength(this.threadId, desiredLength);
-        await this.threadMetadataService.updateChars(this.threadId, desiredChars);
-        const meta = await this.threadMetadataService.read(this.threadId);
-        this.threadMetadataController.render(this.threadId, meta);
+        const threadId = this.threadId;
+        const { complete, promptCount, charCount } = this.threadIndex;
+        const meta = await this.threadMetadataService.update(threadId, stored => {
+            // A partly loaded thread only proves a minimum.
+            stored.length = complete ? promptCount : Math.max(stored.length || 0, promptCount);
+            stored.chars = complete ? charCount : Math.max(stored.chars || 0, charCount);
+        });
+        if (this.threadId !== threadId) return;
+        this.threadMetadataController.render(threadId, meta, complete);
     }
 
     /**
-     * Adds/removes inline search highlights within a message element.
+     * Finds the query in a message, also across inline elements. Returns ranges and leaves the
+     * site's nodes alone: replacing text nodes breaks the framework that owns them.
      */
-    private applySearchHighlight(el: HTMLElement, query: string) {
-        const normalized = (query || '').trim();
-        const signature = `${normalized}|${el.textContent?.length ?? 0}`;
-        if (this.searchHighlightState.get(el) === signature) return;
-        // Clear prior marks
-        el.querySelectorAll('.ext-search-mark').forEach(mark => {
-            const parent = mark.parentNode;
-            if (parent) {
-                parent.replaceChild(document.createTextNode(mark.textContent || ''), mark);
-                parent.normalize();
-            }
-        });
-        this.searchHighlightState.set(el, signature);
-        if (!normalized) return;
-        const regex = new RegExp(normalized.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
-        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
-            acceptNode: (node) => {
-                if (!node.parentElement) return NodeFilter.FILTER_REJECT;
-                if ((node.parentElement as HTMLElement).closest(`[${EXT_ATTR}]`)) return NodeFilter.FILTER_REJECT;
-                if ((node.parentElement as HTMLElement).classList.contains('ext-search-mark')) return NodeFilter.FILTER_REJECT;
-                const text = node.nodeValue || '';
-                return regex.test(text) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
-            }
-        });
-        const toProcess: Text[] = [];
-        let n = walker.nextNode();
-        while (n) {
-            toProcess.push(n as Text);
-            n = walker.nextNode();
+    private findText(el: HTMLElement, query: string): Range[] {
+        const nodes: Array<{ node: Text; start: number }> = [];
+        let text = '';
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+            const node = walker.currentNode as Text;
+            if (Utils.isExtensionNode(node)) continue;
+            nodes.push({ node, start: text.length });
+            text += node.data;
         }
-        toProcess.forEach(textNode => {
-            const frag = document.createDocumentFragment();
-            let lastIndex = 0;
-            const text = textNode.nodeValue || '';
-            text.replace(regex, (match, offset) => {
-                if (offset > lastIndex) {
-                    frag.appendChild(document.createTextNode(text.slice(lastIndex, offset)));
-                }
-                const span = document.createElement('span');
-                span.className = 'ext-search-mark';
-                span.textContent = match;
-                frag.appendChild(span);
-                lastIndex = offset + match.length;
-                return match;
-            });
-            if (lastIndex < text.length) {
-                frag.appendChild(document.createTextNode(text.slice(lastIndex)));
-            }
-            textNode.parentNode?.replaceChild(frag, textNode);
-        });
+        const words = query.split(/\s+/).map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+        const regex = new RegExp(words.join('\\s+'), 'gi');
+        const ranges: Range[] = [];
+        let i = 0;
+        for (const match of text.matchAll(regex)) {
+            const start = match.index!;
+            const end = start + match[0].length;
+            while (i + 1 < nodes.length && nodes[i + 1].start <= start) i++;
+            let j = i;
+            while (j + 1 < nodes.length && nodes[j + 1].start < end) j++;
+            const range = document.createRange();
+            range.setStart(nodes[i].node, start - nodes[i].start);
+            range.setEnd(nodes[j].node, end - nodes[j].start);
+            ranges.push(range);
+        }
+        return ranges;
+    }
+
+    private paintSearch(ranges: Range[]) {
+        const registry = typeof CSS !== 'undefined' ? (CSS as any).highlights : null;
+        if (!registry) return;
+        if (ranges.length) registry.set(ThreadRenderService.SEARCH_HIGHLIGHT, new (window as any).Highlight(...ranges));
+        else registry.delete(ThreadRenderService.SEARCH_HIGHLIGHT);
     }
 
     /**
@@ -295,15 +266,12 @@ class ThreadRenderService {
     }
 
     /**
-     * Schedules a single retry after a render error to avoid deadlocks.
+     * Retries once after a failed render. A second failure waits for the next change.
      */
     private scheduleRetry() {
-        if (this.retryScheduled) return;
-        this.retryScheduled = true;
-        setTimeout(() => {
-            this.retryScheduled = false;
-            this.requestRender();
-        }, 200);
+        this.failures += 1;
+        if (this.failures > 1) return;
+        setTimeout(() => this.requestRender(), 200);
     }
 } // ThreadRenderService
 

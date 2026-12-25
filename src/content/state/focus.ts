@@ -2,6 +2,7 @@
 /// <reference path="../services/config.ts" />
 /// <reference path="../services/storage.ts" />
 /// <reference path="./message-meta.ts" />
+/// <reference path="../services/thread-index.ts" />
 /// <reference path="../dom/message-adapters.ts" />
 /// <reference path="../../types/domain.d.ts" />
 /// <reference path="../../types/globals.d.ts" />
@@ -197,13 +198,8 @@ class FocusService {
                 matches.push(adapter);
             }
         });
-        matches.sort((a, b) => {
-            const aRect = a.element?.getBoundingClientRect();
-            const bRect = b.element?.getBoundingClientRect();
-            const aTop = aRect ? aRect.top + window.scrollY : 0;
-            const bTop = bRect ? bRect.top + window.scrollY : 0;
-            return aTop - bTop;
-        });
+        matches.sort((a, b) =>
+            a.element.compareDocumentPosition(b.element) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
         return matches;
     }
 
@@ -258,7 +254,7 @@ class FocusController {
     private pageControls: PageControls | null = null;
     private selectionSync: (() => void) | null = null;
 
-    constructor(private readonly focus: FocusService, private readonly messages: MessageMetaRegistry) { }
+    constructor(private readonly focus: FocusService, private readonly messages: MessageMetaRegistry, private readonly index?: ThreadIndex) { }
 
     /**
      * Resets focus service and clears UI bindings.
@@ -350,10 +346,18 @@ class FocusController {
     }
 
     /**
-     * Returns the currently focused message adapters.
+     * Returns the focused messages in thread order, including ones the site has unloaded.
      */
     getMatches(): MessageAdapter[] {
+        if (this.index?.items.length) {
+            return this.index.items.filter(item => this.isItemFocused(item)).map(item => item.adapter);
+        }
         return this.focus.getMatches(this.messages);
+    }
+
+    isItemFocused(item: IndexedMessage) {
+        const { key, value, pairIndex, adapter } = item;
+        return this.focus.isMessageFocused({ key, value, pairIndex, adapter }, adapter.element);
     }
 
     /**
@@ -417,7 +421,7 @@ class FocusController {
     isPairFocused(pair: TagalystPair) {
         const nodes: HTMLElement[] = [];
         if (pair.query) nodes.push(pair.query);
-        if (pair.response) nodes.push(pair.response);
+        nodes.push(...pair.responses);
         return nodes.some(node => {
             if (!node) return false;
             const meta = this.messages.get(node);

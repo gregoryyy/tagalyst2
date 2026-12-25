@@ -8,7 +8,7 @@ if (!(global as any).TextDecoder) (global as any).TextDecoder = TextDecoder;
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { JSDOM } = require('jsdom') as typeof import('jsdom');
 
-const THREAD_FIXTURE = path.resolve(__dirname, '../../test-data/Thread3.html');
+const THREAD_FIXTURE = path.resolve(__dirname, '../fixtures/thread.html');
 const THREAD_URL = 'https://chatgpt.com/thread';
 
 function loadFixture() {
@@ -19,6 +19,8 @@ function loadFixture() {
     (global as any).document = window.document;
     (global as any).HTMLElement = window.HTMLElement;
     (global as any).Node = window.Node;
+    (global as any).Element = window.Element;
+    (global as any).NodeFilter = window.NodeFilter;
     (global as any).MutationObserver = window.MutationObserver;
     (global as any).getComputedStyle = window.getComputedStyle.bind(window);
     return dom;

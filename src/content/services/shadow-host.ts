@@ -32,6 +32,10 @@ class ShadowHostService {
         host.style.cssText = 'position: fixed; top: 0; left: 0; width: 0; height: 0; pointer-events: none; z-index: 2147483646;';
         parent.appendChild(host);
         const root = host.attachShadow({ mode: 'open' });
+        // Keep typing in our fields from reaching the site's global key and paste handlers,
+        // which would see a plain div as the target and move focus to the composer.
+        ['keydown', 'keypress', 'keyup', 'paste', 'beforeinput', 'input'].forEach(type =>
+            root.addEventListener(type, evt => evt.stopPropagation()));
         this.host = host;
         this.root = root;
         this.loadStylesheet(runtime);

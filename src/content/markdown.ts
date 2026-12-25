@@ -1,20 +1,24 @@
-type ListFrame = { type: 'ul' | 'ol'; index: number };
-
 interface MarkdownContext {
-    listStack: ListFrame[];
-    blockquoteDepth: number;
     insideListItem: boolean;
 }
 
 class MarkdownSerializer {
     toMarkdown(root: HTMLElement) {
         const context: MarkdownContext = {
-            listStack: [],
-            blockquoteDepth: 0,
             insideListItem: false,
         };
-        const content = this.renderChildren(root, context);
+        const content = this.isPlainText(root) ? this.plainText(root) : this.renderChildren(root, context);
         return this.normalizeOutput(content);
+    }
+
+    /** Prompts are plain text in which line breaks and indentation matter. */
+    private isPlainText(el: Element) {
+        return el.matches?.('.whitespace-pre-wrap, [data-user-message-bubble="true"]')
+            && !el.querySelector('p, pre, ul, ol, table');
+    }
+
+    private plainText(el: Element) {
+        return (el.textContent || '').replace(/^\n+|\s+$/g, '');
     }
 
     private renderChildren(parent: Node, ctx: MarkdownContext): string {
@@ -36,6 +40,7 @@ class MarkdownSerializer {
         if (katex !== null) return katex;
         const rich = this.tryRenderInlineRich(el);
         if (rich !== null) return rich;
+        if (this.isPlainText(el)) return this.wrapBlock(this.plainText(el), ctx, true);
         const tag = el.tagName.toLowerCase();
         switch (tag) {
             case 'p':
@@ -130,8 +135,8 @@ class MarkdownSerializer {
             .replace(/([\\`*_{}\[\]])/g, '\\$1');
     }
 
-    private wrapBlock(content: string, ctx: MarkdownContext) {
-        const body = this.normalizeBlock(content);
+    private wrapBlock(content: string, ctx: MarkdownContext, verbatim = false) {
+        const body = verbatim ? content : this.normalizeBlock(content);
         if (!body) return '';
         const pad = ctx.insideListItem ? '\n' : '\n\n';
         return `${pad}${body}${pad}`;
@@ -143,8 +148,13 @@ class MarkdownSerializer {
 
     private renderInlineCode(el: HTMLElement) {
         const text = el.textContent || '';
-        const safe = text.replace(/`/g, '\\`');
-        return `\`${safe}\``;
+        const fence = '`'.repeat(this.longestBacktickRun(text) + 1);
+        const pad = text.startsWith('`') || text.endsWith('`') ? ' ' : '';
+        return `${fence}${pad}${text}${pad}${fence}`;
+    }
+
+    private longestBacktickRun(text: string) {
+        return Math.max(0, ...(text.match(/`+/g) || []).map(run => run.length));
     }
 
     private renderCodeBlock(el: HTMLElement, ctx: MarkdownContext) {
@@ -152,9 +162,9 @@ class MarkdownSerializer {
         const lang = codeEl ? this.extractLanguage(codeEl.className || '') : '';
         const content = codeEl ? codeEl.textContent || '' : el.textContent || '';
         const body = content.replace(/^\n+/, '').replace(/\s+$/, '');
-        const fence = lang ? `\`\`\`${lang}` : '```';
+        const fence = '`'.repeat(Math.max(3, this.longestBacktickRun(body) + 1));
         const pad = ctx.insideListItem ? '\n' : '\n\n';
-        return `${pad}${fence}\n${body}\n\`\`\`\n\n`;
+        return `${pad}${fence}${lang}\n${body}\n${fence}\n\n`;
     }
 
     private extractLanguage(className: string) {
@@ -163,8 +173,6 @@ class MarkdownSerializer {
     }
 
     private renderList(el: HTMLElement, ctx: MarkdownContext, type: 'ul' | 'ol') {
-        const depth = ctx.listStack.length;
-        const indent = '  '.repeat(depth);
         const items: string[] = [];
         let order = 1;
         el.childNodes.forEach(child => {
@@ -173,7 +181,6 @@ class MarkdownSerializer {
             const marker = type === 'ul' ? '-' : `${order}.`;
             const nextCtx: MarkdownContext = {
                 ...ctx,
-                listStack: [...ctx.listStack, { type, index: order }],
                 insideListItem: true,
             };
             const body = this.renderListItem(child as HTMLElement, nextCtx);
@@ -183,9 +190,9 @@ class MarkdownSerializer {
             }
             const formatted = body
                 .split('\n')
-                .map((line, i) => (i === 0 ? line : `${indent}  ${line}`))
+                .map((line, i) => (i === 0 || !line ? line : `${' '.repeat(marker.length + 1)}${line}`))
                 .join('\n');
-            items.push(`${indent}${marker} ${formatted}`);
+            items.push(`${marker} ${formatted}`);
             if (type === 'ol') order++;
         });
         if (!items.length) return '';
@@ -199,12 +206,10 @@ class MarkdownSerializer {
     }
 
     private renderBlockquote(el: HTMLElement, ctx: MarkdownContext) {
-        const depth = ctx.blockquoteDepth + 1;
-        const inner = this.renderChildren(el, { ...ctx, blockquoteDepth: depth });
+        const inner = this.renderChildren(el, ctx);
         const body = inner.replace(/^\n+|\n+$/g, '').replace(/\n{3,}/g, '\n\n');
         if (!body) return '';
-        const prefix = Array(depth).fill('>').join('');
-        const lines = body.split('\n').map(line => `${prefix} ${line}`.trimEnd());
+        const lines = body.split('\n').map(line => `> ${line}`.trimEnd());
         const pad = ctx.insideListItem ? '\n' : '\n\n';
         return `${pad}${lines.join('\n')}\n`;
     }
@@ -227,7 +232,7 @@ class MarkdownSerializer {
 
     private renderTable(el: HTMLElement, ctx: MarkdownContext) {
         const rows = Array.from(el.querySelectorAll('tr')).map(row =>
-            Array.from(row.children).map(cell => this.renderChildren(cell, ctx).replace(/\n+/g, ' ').trim())
+            Array.from(row.children).map(cell => this.renderChildren(cell, ctx).replace(/\n+/g, ' ').replace(/\|/g, '\\|').trim())
         );
         if (!rows.length) return '';
         const header = rows[0];
@@ -285,3 +290,6 @@ class MarkdownSerializer {
         return `\`${safe}\``;
     }
 }
+
+// Expose for tests
+(globalThis as any).MarkdownSerializer = MarkdownSerializer;

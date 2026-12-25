@@ -34,6 +34,8 @@ function loadThreadFixture() {
     (global as any).document = window.document;
     (global as any).HTMLElement = window.HTMLElement;
     (global as any).Node = window.Node;
+    (global as any).Element = window.Element;
+    (global as any).NodeFilter = window.NodeFilter;
     (global as any).MutationObserver = window.MutationObserver;
     (global as any).getComputedStyle = window.getComputedStyle.bind(window);
     return dom;

@@ -28,8 +28,8 @@ describe('SidebarLabelController', () => {
         expect(badge?.textContent).toContain('★');
         expect(badge?.textContent).toContain('t1');
         expect(badge?.textContent).toContain('(3)');
-        const missing = document.querySelector('#link2 [data-ext="labels"]');
-        expect(missing?.textContent).toBe('');
+        // Nothing stored, nothing added.
+        expect(document.querySelector('#link2 [data-ext="labels"]')).toBeNull();
     });
 });
 
@@ -46,7 +46,7 @@ describe('ProjectListLabelController', () => {
             xyz999: { starred: true, tags: ['a', 'b'], note: 'hello', length: 5, chars: 1200 },
         });
         const controller = new ProjectListLabelController(meta as any, enabledConfig as any);
-        await (controller as any).renderAll();
+        await (controller as any).renderAll(document.body);
         const badge = document.querySelector('#plink [data-ext="project-labels"]');
         expect(badge?.textContent).toContain('hello');
         expect(badge?.textContent).toContain('a, b');

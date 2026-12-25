@@ -28,7 +28,7 @@ describe('ThreadRenderService search highlights', () => {
         const topPanelController = { updateTagList: jest.fn(), updateSearchResultCount: jest.fn() };
         const storageService = { read: async () => ({}) };
         const messageMetaRegistry = { clear: jest.fn(), update: jest.fn(), getStore: () => new Map(), resolveAdapter: () => null };
-        const threadMetadataService = { updateLength: jest.fn(), updateChars: jest.fn(), read: jest.fn(async () => ({})) };
+        const threadMetadataService = { update: jest.fn(async () => ({})), read: jest.fn(async () => ({})) };
         const threadMetadataController = { render: jest.fn(), ensure: noop };
         const adapter = new FakeThreadAdapter([
             { id: 'a', role: 'user', text: 'Q1 text' },

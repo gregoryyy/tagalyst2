@@ -3,6 +3,8 @@
  * Provides DOM mutations for collapsing/expanding message rows.
  */
 class ThreadActions {
+    private readonly collapsedKeys = new Set<string>();
+
     constructor(
         private readonly threadDom: ThreadDom,
         private readonly registry: MessageMetaRegistry,
@@ -51,7 +53,16 @@ class ThreadActions {
         this.requestRender();
     }
 
+    /** Collapses again what the site has rendered anew. */
+    restoreCollapse(adapter: MessageAdapter) {
+        const { element, key } = adapter;
+        if (this.collapsedKeys.has(key) && !element.classList.contains('ext-collapsed')) this.applyCollapse(element, true);
+    }
+
     private applyCollapse(el: HTMLElement, collapsed: boolean) {
+        const { key } = DomMessageAdapter.for(el);
+        if (collapsed) this.collapsedKeys.add(key);
+        else this.collapsedKeys.delete(key);
         el.classList.toggle('ext-collapsed', collapsed);
         this.syncCollapseButton(el);
         this.toggleMessageAttachments(el, collapsed);
@@ -62,22 +73,20 @@ class ThreadActions {
      */
     toggleAll(container: HTMLElement, yes: boolean) {
         const msgs = this.threadDom.enumerateMessages(container);
-        for (const m of msgs) this.collapse(m, !!yes);
+        for (const m of msgs) this.applyCollapse(m, !!yes);
         this.requestRender();
     }
     
     /**
-     * Applies collapse state against the current focus subset.
+     * Applies collapse state to the pairs in or outside the focus set. As in the export, a pair
+     * is in focus when any of its messages is.
      */
     collapseByFocus(container: HTMLElement, target: 'in' | 'out', collapseState: boolean) {
-        const matches = focusController.getMatches();
-        if (!matches.length) return;
-        const matchSet = new Set(matches.map(adapter => adapter.element));
-        for (const el of this.threadDom.enumerateMessages(container)) {
-            const isMatch = matchSet.has(el);
-            if (target === 'in' ? isMatch : !isMatch) {
-                this.collapse(el, collapseState);
-            }
+        if (!focusController.getMatches().length) return;
+        for (const pair of this.threadDom.getPairs(container)) {
+            if (focusController.isPairFocused(pair) !== (target === 'in')) continue;
+            if (pair.query) this.applyCollapse(pair.query, collapseState);
+            pair.responses.forEach(el => this.applyCollapse(el, collapseState));
         }
         this.requestRender();
     }
@@ -96,12 +105,12 @@ class ThreadActions {
             }
         };
         let next = el.nextElementSibling;
-        while (next && !next.getAttribute('data-message-author-role')) {
+        while (next && !Utils.isMessage(next)) {
             toggleNode(next);
             next = next.nextElementSibling;
         }
         let prev = el.previousElementSibling;
-        while (prev && !prev.getAttribute('data-message-author-role')) {
+        while (prev && !Utils.isMessage(prev)) {
             toggleNode(prev);
             prev = prev.previousElementSibling;
         }
@@ -116,7 +125,3 @@ class ThreadActions {
         return false;
     }
 } // ThreadActions
-
-/**
- * Handles assembling Markdown exports for focused or full threads.
- */

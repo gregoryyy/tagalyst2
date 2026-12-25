@@ -34,15 +34,10 @@
 - Check `FocusService/Controller` and `OverviewRulerController` behavior on big sets of messages incl. stars/tags/search subsets, `getMatches` sizes.
 - Mock `CSS.highlights` and highlight meta to ensure overview/highlight marker refreshes don’t throw under volume.
 
-## Integration Lite
-14. Optional follow-up: a tiny Playwright/Puppeteer smoke that loads a sample HTML thread and asserts injected UI appears; defer until unit/jsdom coverage is stable.
-
-## E2E smoke (optional)
-- `npm run test:e2e` executes `test/e2e/puppeteer-smoke.test.ts`.
-- The test skips automatically unless Puppeteer is available:
-  - Install full Puppeteer (`npm i -D puppeteer`) **or**
-  - Keep `puppeteer-core` and set `PUPPETEER_EXECUTABLE_PATH` to a Chrome/Chromium binary path.
-- It loads an Options HTML fixture into a headless browser and asserts key UI elements render.
+## Browser tests
+- `PUPPETEER_EXECUTABLE_PATH=<path> npm run test:e2e` builds, loads the extension into Chromium or Chrome for Testing (branded Chrome refuses unpacked extensions from the command line) and uses it with real mouse and keyboard input. Without the variable the tests are skipped.
+- `test/fixtures/chatgpt-app.html` imitates the older page structure, `chatgpt-app-2026.html` the one since autumn 2026, with unloading of distant messages. Neither contains captured content.
+- jsdom has no layout, no shadow event retargeting and no CSS highlights. Anything that depends on these is tested here.
 
 ## Workflow
 Run `npm test` locally; `npm run test:watch` during development.

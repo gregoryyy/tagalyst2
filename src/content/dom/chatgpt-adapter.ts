@@ -51,7 +51,7 @@ class ChatGptThreadAdapter implements ThreadAdapter {
     }
 
     private buildMessageAdapters(root: HTMLElement): DomMessageAdapter[] {
-        return ThreadDom.defaultEnumerateMessages(root).map(el => new DomMessageAdapter(el));
+        return ThreadDom.defaultEnumerateMessages(root).map(el => DomMessageAdapter.for(el));
     }
 
     private buildPairAdapters(root: HTMLElement): DomPairAdapter[] {

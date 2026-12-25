@@ -1,0 +1,452 @@
+/**
+ * Loads the built extension into Chromium and drives it with real input on a synthetic
+ * ChatGPT page. Needs `npm run build` and PUPPETEER_EXECUTABLE_PATH (Chromium or Chrome
+ * for Testing; branded Chrome refuses unpacked extensions from the command line).
+ * @jest-environment node
+ */
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+
+const ROOT = path.resolve(__dirname, '../..');
+const APP = fs.readFileSync(path.join(ROOT, 'test/fixtures/chatgpt-app.html'), 'utf8');
+const APP_2026 = fs.readFileSync(path.join(ROOT, 'test/fixtures/chatgpt-app-2026.html'), 'utf8');
+const executablePath = process.env.PUPPETEER_EXECUTABLE_PATH;
+const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
+
+(executablePath ? describe : describe.skip)('extension in Chromium', () => {
+    jest.setTimeout(30000);
+    let browser: any;
+    let options: any;
+    let page: any;
+    let profile: string;
+    let errors: string[] = [];
+
+    const storage = (): Promise<Record<string, any>> =>
+        options.evaluate(() => (globalThis as any).chrome.storage.local.get(null));
+    const setStorage = (items: Record<string, any>) =>
+        options.evaluate((v: any) => (globalThis as any).chrome.storage.local.set(v), items);
+
+    /** Polls a page expression until it equals the expected value; reports the last value otherwise. */
+    const until = async (read: () => Promise<any>, expected: any, timeout = 5000) => {
+        const end = Date.now() + timeout;
+        let last: any;
+        do {
+            last = await read();
+            if (JSON.stringify(last) === JSON.stringify(expected)) break;
+            await sleep(50);
+        } while (Date.now() < end);
+        expect(last).toEqual(expected);
+    };
+
+    const open = async (url: string) => {
+        page = await browser.newPage();
+        await page.setViewport({ width: 1280, height: 900 });
+        errors = [];
+        page.on('pageerror', (err: Error) => errors.push(String(err)));
+        page.on('console', (msg: any) => { if (msg.type() === 'error') errors.push(msg.text()); });
+        await page.setRequestInterception(true);
+        page.on('request', (req: any) => {
+            if (!req.url().startsWith('https://chatgpt.com/')) return req.continue();
+            if (req.resourceType() !== 'document') return req.respond({ status: 204, body: '' });
+            return req.respond({ status: 200, contentType: 'text/html', body: req.url().includes('layout=2026') ? APP_2026 : APP });
+        });
+        await page.goto(`https://chatgpt.com${url}`);
+    };
+
+    /** Finds an element in the page or in the extension's shadow root. */
+    const FIND = `(sel => document.querySelector(sel) || document.querySelector('#tagalyst-overlay-host')?.shadowRoot?.querySelector(sel))`;
+    const click = async (selector: string) => {
+        const box = await page.evaluate(`(async () => {
+            const el = ${FIND}(${JSON.stringify(selector)});
+            if (!el) return null;
+            if (!el.getRootNode().host) el.scrollIntoView({ block: 'center' });
+            await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+            const r = el.getBoundingClientRect();
+            return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        })()`);
+        if (!box) throw new Error(`not found: ${selector}`);
+        await page.mouse.click(box.x, box.y);
+    };
+    const text = (selector: string) => page.evaluate(`${FIND}(${JSON.stringify(selector)})?.textContent ?? null`);
+    const messagesWithToolbar = () => page.evaluate(() =>
+        Array.from(document.querySelectorAll('[data-message-id]'))
+            .filter(el => el.querySelectorAll('.ext-toolbar-row').length === 1)
+            .map(el => el.getAttribute('data-message-id')));
+    const collapsed = () => page.evaluate(() =>
+        Array.from(document.querySelectorAll('.ext-collapsed')).map(el => el.getAttribute('data-message-id')));
+    const msg = (id: string) => `[data-message-id="${id}"]`;
+
+    const ALPHA = ['a-u1', 'a-a1', 'a-u2', 'a-a2', 'a-u3', 'a-a3'];
+    const BETA = ['b-u1', 'b-a1', 'b-a2', 'b-u2', 'b-a3'];
+    const GAMMA = ['g-u1', 'g-a1'];
+
+    beforeAll(async () => {
+        // eslint-disable-next-line @typescript-eslint/no-var-requires
+        const puppeteer = require('puppeteer-core');
+        profile = fs.mkdtempSync(path.join(os.tmpdir(), 'tagalyst-e2e-'));
+        browser = await puppeteer.launch({
+            executablePath,
+            headless: true,
+            userDataDir: profile,
+            enableExtensions: true,
+            pipe: true,
+            args: ['--no-sandbox'],
+        });
+        const id = await browser.installExtension(ROOT);
+        await browser.defaultBrowserContext().overridePermissions('https://chatgpt.com', ['clipboard-read', 'clipboard-write', 'clipboard-sanitized-write']);
+        options = await browser.newPage();
+        await options.goto(`chrome-extension://${id}/options/options.html`);
+    });
+
+    afterAll(async () => {
+        await browser?.close();
+        if (profile) fs.rmSync(profile, { recursive: true, force: true });
+    });
+
+    beforeEach(() => options.evaluate(() => (globalThis as any).chrome.storage.local.clear()));
+    afterEach(async () => { await page?.close(); page = null; });
+
+    it('puts one toolbar on every message, also when the thread mounts late', async () => {
+        await open('/c/alpha');
+        await until(messagesWithToolbar, ALPHA);
+        await page.close();
+        await open('/c/alpha?delay=2500');
+        await until(messagesWithToolbar, ALPHA, 8000);
+        expect(errors).toEqual([]);
+    });
+
+    it('stars any message by click, not only the tallest one', async () => {
+        await open('/c/alpha');
+        await until(messagesWithToolbar, ALPHA);
+        await sleep(300);
+        await click(`${msg('a-a1')} .ext-focus-button`);
+        await until(() => text(`${msg('a-a1')} .ext-focus-button`), '★');
+        await until(async () => (await storage())['-c-alpha:a-a1']?.starred, true);
+    });
+
+    it('page controls react to the mouse', async () => {
+        await open('/c/alpha');
+        await until(messagesWithToolbar, ALPHA);
+        await click('#ext-collapse-all');
+        await until(collapsed, ALPHA);
+        await click('#ext-expand-all');
+        await until(collapsed, []);
+    });
+
+    it('keeps starred pairs open when collapsing the rest', async () => {
+        await setStorage({ '-c-alpha:a-a1': { starred: true } });
+        await open('/c/alpha');
+        await until(() => text(`${msg('a-a1')} .ext-focus-button`), '★');
+        await click('#ext-collapse-unstarred');
+        await until(collapsed, ALPHA.slice(2));
+    });
+
+    it('saves tags with the Save button', async () => {
+        await open('/c/alpha');
+        await until(messagesWithToolbar, ALPHA);
+        await click(`${msg('a-u1')} .ext-tag`);
+        await until(() => page.evaluate(`!!${FIND}('.ext-tag-editor')`), true);
+        await page.keyboard.type('Foo, bar');
+        await click('.ext-tag-editor-save');
+        await until(async () => (await storage())['-c-alpha:a-u1']?.tags, ['foo', 'bar']);
+        await until(() => text('.ext-tag-list'), 'bar1foo1');
+    });
+
+    it('search marks every hit without editing the page', async () => {
+        await open('/c/alpha');
+        await until(messagesWithToolbar, ALPHA);
+        await click('.ext-search-input');
+        await page.keyboard.type('needle');
+        await until(() => text('.ext-search-count'), '2 results');
+        await until(() => page.evaluate(() => (CSS as any).highlights.get('tagalyst-search')?.size ?? 0), 3);
+        expect(await page.evaluate(() => document.querySelectorAll('.markdown span, .whitespace-pre-wrap span').length)).toBe(0);
+    });
+
+    it('typing in the search field does not trigger shortcuts', async () => {
+        await open('/c/alpha');
+        await until(messagesWithToolbar, ALPHA);
+        await click('.ext-search-input');
+        await page.keyboard.type('ab');
+        await page.keyboard.press('ArrowRight');
+        await page.keyboard.press('ArrowLeft');
+        await page.keyboard.type('X');
+        await sleep(200);
+        expect(await collapsed()).toEqual([]);
+        expect(await page.evaluate(`${FIND}('.ext-search-input').value`)).toBe('aXb');
+    });
+
+    it('leaves Cmd+C to the browser', async () => {
+        await open('/c/alpha');
+        await until(messagesWithToolbar, ALPHA);
+        await sleep(300);
+        const prevented = await page.evaluate(() => {
+            const evt = new KeyboardEvent('keydown', { key: 'c', metaKey: true, bubbles: true, cancelable: true });
+            document.body.dispatchEvent(evt);
+            return evt.defaultPrevented;
+        });
+        expect(prevented).toBe(false);
+    });
+
+    it('is idle when nothing happens, also with highlights', async () => {
+        await setStorage({ '-c-alpha:a-a1': { tags: ['x'], highlights: [{ id: 'h1', start: 0, end: 5, text: 'Short', annotation: 'n' }] } });
+        await open('/c/alpha');
+        await until(messagesWithToolbar, ALPHA);
+        await sleep(1500);
+        const mutations = await page.evaluate(() => new Promise(resolve => {
+            let n = 0;
+            const mo = new MutationObserver(r => { n += r.length; });
+            mo.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+            setTimeout(() => { mo.disconnect(); resolve(n); }, 1000);
+        }));
+        expect(mutations).toBe(0);
+    });
+
+    it('follows navigation between threads', async () => {
+        await open('/c/alpha');
+        await until(messagesWithToolbar, ALPHA);
+        await click('nav a[href="/c/beta"]');
+        await until(messagesWithToolbar, BETA);
+        await click('nav a[href="/c/gamma"]');
+        await until(messagesWithToolbar, GAMMA);
+        await click('#ext-collapse-all');
+        await until(collapsed, GAMMA);
+        await click('nav a[href="/c/alpha"]');
+        await until(messagesWithToolbar, ALPHA);
+        await until(() => text('.ext-thread-meta-name'), 'alpha title');
+        await sleep(1000);
+        const data = await storage();
+        const lengths = ['alpha', 'beta', 'gamma'].map(id => data[`__tagalyst_thread__${id}`]?.length);
+        const names = ['alpha', 'beta', 'gamma'].map(id => data[`__tagalyst_thread__${id}`]?.name);
+        expect(lengths).toEqual([3, 2, 1]);
+        expect(names).toEqual(['alpha title', 'beta title', 'gamma title']);
+        expect(await text('.ext-thread-meta-length')).toBe('3 prompts');
+        expect(errors).toEqual([]);
+    });
+
+    it('never stores one thread\'s counts under another while the next thread loads', async () => {
+        await open('/c/alpha?delay=1200');
+        await until(messagesWithToolbar, ALPHA);
+        await options.evaluate(() => {
+            const g = globalThis as any;
+            g.seen = [];
+            g.chrome.storage.onChanged.addListener((c: any) => {
+                const v = c.__tagalyst_thread__gamma?.newValue?.length;
+                if (typeof v === 'number') g.seen.push(v);
+            });
+        });
+        await click('nav a[href="/c/gamma"]');
+        await until(messagesWithToolbar, GAMMA);
+        await sleep(500);
+        expect(await options.evaluate(() => Array.from(new Set((globalThis as any).seen)))).toEqual([1]);
+    });
+
+    it('keeps sidebar labels and removes thread UI off thread pages', async () => {
+        await setStorage({ __tagalyst_thread__beta: { starred: true, length: 2 } });
+        await open('/c/alpha');
+        await until(messagesWithToolbar, ALPHA);
+        await click('nav a[href="/c/gamma"]');
+        await until(messagesWithToolbar, GAMMA);
+        for (const href of ['/g/g-p-1/project', '/']) {
+            await click(`nav a[href="${href}"]`);
+            await sleep(1500);
+            expect(await text('nav a[href="/c/beta"] [data-ext="labels"]')).toBe('★(2)');
+            expect(await page.evaluate(`!!${FIND}('#ext-page-controls')`)).toBe(false);
+            expect(await page.evaluate(`!!${FIND}('#ext-thread-meta')`)).toBe(false);
+        }
+    });
+
+    it('applies option changes live, off and on again', async () => {
+        await open('/c/alpha');
+        await until(messagesWithToolbar, ALPHA);
+        const has = (sel: string) => () => page.evaluate(`!!${FIND}(${JSON.stringify(sel)})`);
+        const surfaces: Array<[string, string]> = [
+            ['meta-toolbar-enable', '#ext-thread-meta'],
+            ['nav-toolbar-enable', '#ext-page-controls'],
+            ['overview-enable', '#ext-overview-ruler'],
+            ['sidebar-labels-enable', '[data-ext="labels"]'],
+        ];
+        for (const [option, surface] of surfaces) {
+            await until(has(surface), true);
+            await options.evaluate((id: string) => (document.getElementById(id) as HTMLInputElement).click(), option);
+            await until(has(surface), false);
+            await options.evaluate((id: string) => (document.getElementById(id) as HTMLInputElement).click(), option);
+            await until(has(surface), true);
+        }
+        await until(messagesWithToolbar, ALPHA);
+    });
+
+    it('copies the whole thread as Markdown', async () => {
+        await open('/c/beta');
+        await until(messagesWithToolbar, BETA);
+        await click('#ext-export-all');
+        await sleep(300);
+        const md: string = await page.evaluate(() => navigator.clipboard.readText());
+        expect(md).toContain('### 1. Prompt\n\nBeta question');
+        expect(md).toContain('Interim beta message');
+        expect(md).toContain('Final beta message');
+        expect(md).toContain('### 2. Prompt\n\nBeta follow-up');
+        await page.close();
+        await open('/c/alpha');
+        await until(messagesWithToolbar, ALPHA);
+        await click('#ext-export-all');
+        await sleep(300);
+        expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('First line\n  indented line\nneedle');
+        expect(errors).toEqual([]);
+    });
+
+    it('scrolls the thread from the overview ruler', async () => {
+        await open('/c/alpha');
+        await until(messagesWithToolbar, ALPHA);
+        await sleep(300);
+        const box = await page.evaluate(`(() => { const r = ${FIND}('#ext-overview-ruler').getBoundingClientRect(); return { x: r.left + r.width / 2, top: r.top, bottom: r.bottom }; })()`);
+        expect(box.top).toBeGreaterThanOrEqual(0);
+        expect(box.bottom).toBeLessThanOrEqual(900);
+        const scrolled = () => page.evaluate(() => {
+            const el = document.querySelector('.scroller')!;
+            return Math.round(100 * el.scrollTop / (el.scrollHeight - el.clientHeight));
+        });
+        await page.mouse.click(box.x, box.bottom - 2);
+        await sleep(900);
+        expect(await scrolled()).toBeGreaterThan(90);
+        await page.mouse.click(box.x, box.top + 2);
+        await sleep(900);
+        expect(await scrolled()).toBeLessThan(10);
+    });
+
+    const ruler = () => page.evaluate(`(() => {
+        const root = ${FIND}('#ext-overview-ruler');
+        if (!root) return null;
+        const r = root.getBoundingClientRect();
+        const all = sel => Array.from(root.querySelectorAll(sel));
+        const view = root.querySelector('.ext-ruler-viewport').getBoundingClientRect();
+        return {
+            x: r.left + r.width / 2, top: r.top, bottom: r.bottom,
+            ticks: all('.ext-overview-marker--message').map(el => parseFloat(el.style.top)),
+            labels: all('.ext-overview-marker[data-label]').map(el => ({ y: parseFloat(el.style.top), n: Number(el.dataset.label) })),
+            stars: all('.ext-overview-marker[data-kind="star"]').map(el => parseFloat(el.style.top)),
+            view: { top: view.top - r.top, height: view.height },
+        };
+    })()`);
+
+    it('keeps the overview readable and scrolling cheap with 500 prompts', async () => {
+        await setStorage({ '-c-long:l-a400': { starred: true } });
+        await open('/c/long');
+        await until(async () => (await messagesWithToolbar()).length, 1000, 15000);
+        await until(() => text('.ext-thread-meta-length'), '500 prompts');
+        await sleep(300);
+        const bar = await ruler();
+        const height = bar.bottom - bar.top;
+        const gaps = (ys: number[]) => Math.min(...ys.slice(1).map((y, i) => y - ys[i]));
+        expect(bar.labels.length).toBeGreaterThan(10);
+        expect(gaps(bar.labels.map((l: any) => l.y))).toBeGreaterThanOrEqual(12);
+        expect(bar.ticks.length).toBeLessThanOrEqual(height / 3);
+        // Labels sit where their prompts are.
+        for (const { y, n } of bar.labels) expect(Math.abs(y / height - n / 500)).toBeLessThan(0.02);
+        expect(bar.stars.length).toBe(1);
+        expect(bar.view.height).toBeGreaterThanOrEqual(8);
+
+        // Scrolling moves the viewport box and nothing else.
+        const result: any = await page.evaluate(`(async () => {
+            const root = ${FIND}('#ext-overview-ruler');
+            const el = document.querySelector('.scroller');
+            const changed = new Set();
+            const mo = new MutationObserver(rs => rs.forEach(r => changed.add(r.target.className)));
+            mo.observe(root, { subtree: true, childList: true, attributes: true });
+            for (let i = 1; i <= 20; i++) {
+                el.scrollTop = i / 20 * (el.scrollHeight - el.clientHeight);
+                await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+            }
+            mo.disconnect();
+            return [...changed];
+        })()`);
+        expect(result).toEqual(['ext-ruler-viewport']);
+        const end = await ruler();
+        expect(Math.abs(end.view.top + end.view.height - height)).toBeLessThan(4);
+
+        // A click near the star lands on the starred message.
+        await page.mouse.click(end.x, end.top + end.stars[0] + 3);
+        await until(() => page.evaluate(() => {
+            const r = document.querySelector('[data-message-id="l-a400"]')!.getBoundingClientRect();
+            return r.top < innerHeight && r.bottom > 0;
+        }), true);
+        expect(errors).toEqual([]);
+    });
+
+    it('puts the title bar in the page header, never into an answer with a heading', async () => {
+        await open('/c/long?late=1500');
+        await until(() => page.evaluate(`!!${FIND}('#ext-thread-meta')`), true, 15000);
+        expect(await page.evaluate(() => !!document.querySelector('[data-message-id] #ext-thread-meta'))).toBe(false);
+        await until(() => page.evaluate(() => !!document.querySelector('main header #ext-thread-meta')), true);
+    });
+
+    describe('with the page structure of autumn 2026', () => {
+        const uuid = (n: number, role: string) => `00000000-0000-4000-8000-${role === 'user' ? '1' : '2'}${String(n).padStart(11, '0')}`;
+        const scrollTo = (ratio: number) => page.evaluate((r: number) => {
+            const el = document.querySelector('[data-app-action-timeline-scroll]')!;
+            el.scrollTop = -(1 - r) * (el.scrollHeight - el.clientHeight);
+        }, ratio);
+        const units = () => page.evaluate(() => {
+            const all = Array.from(document.querySelectorAll('[data-chatgpt-search-unit-key]'));
+            return { all: all.length, tools: all.filter(el => el.querySelectorAll('.ext-toolbar-row').length === 1).length };
+        });
+        const allHaveToolbars = async () => { const u = await units(); return u.all > 0 && u.all === u.tools; };
+
+        it('shows title bar, toolbars, sidebar labels and overview, with stars saved under the same ids', async () => {
+            await setStorage({
+                [`-c-virtual:${uuid(400, 'assistant')}`]: { starred: true },
+                '__tagalyst_thread__virtual': { starred: true },
+            });
+            await open('/c/virtual?layout=2026');
+            await until(allHaveToolbars, true);
+            await until(() => page.evaluate(() => document.querySelectorAll('.ext-starred').length), 1);
+            await until(() => page.evaluate(() => !!document.querySelector('header #ext-thread-meta')), true);
+            await until(() => page.evaluate(() => (document.querySelector('nav [data-ext="labels"]')?.textContent || '')[0]), '★');
+            const bar = await ruler();
+            expect(bar.top).toBeGreaterThanOrEqual(0);
+            expect(bar.bottom).toBeLessThanOrEqual(900);
+            expect(Math.abs(bar.view.top + bar.view.height - (bar.bottom - bar.top))).toBeLessThan(4);
+            expect(bar.stars.length).toBe(1);
+            // The start of the chat is not loaded: no invented numbers.
+            expect(await text('.ext-thread-meta-length')).toMatch(/^\d+\+ prompts$/);
+            expect(await page.evaluate(() => document.querySelectorAll('.ext-pair-number').length)).toBe(0);
+            expect(errors).toEqual([]);
+        });
+
+        it('remembers messages the page has unloaded', async () => {
+            await setStorage({ [`-c-virtual:${uuid(400, 'assistant')}`]: { starred: true } });
+            await open('/c/virtual?layout=2026&n=60');
+            await until(allHaveToolbars, true);
+            // Read upwards to the start, as a person would.
+            for (let r = 1; r >= 0; r -= 0.02) { await scrollTo(r); await sleep(170); }
+            await scrollTo(0);
+            await until(() => text('.ext-thread-meta-length'), '60 prompts');
+            await until(() => text('.ext-pair-number'), '1.');
+            await until(async () => (await ruler()).view.top < 4, true);
+            const bar = await ruler();
+            const height = bar.bottom - bar.top;
+            for (const { y, n } of bar.labels) expect(Math.abs(y / height - n / 60)).toBeLessThan(0.04);
+            await click('#ext-export-all');
+            await sleep(300);
+            const md: string = await page.evaluate(() => navigator.clipboard.readText());
+            expect((md.match(/^### \d+\. Prompt$/gm) || []).length).toBe(60);
+            expect((md.match(/^### \d+\. Response$/gm) || []).length).toBe(60);
+            expect(md).toContain('Question 60\n  indented');
+            expect(errors).toEqual([]);
+        });
+
+        it('jumps from the overview to any place', async () => {
+            await open('/c/virtual?layout=2026');
+            await until(allHaveToolbars, true);
+            const bar = await ruler();
+            await page.mouse.click(bar.x, bar.top + (bar.bottom - bar.top) * 0.25);
+            await sleep(1500);
+            const at = await page.evaluate(() => {
+                const el = document.querySelector('[data-app-action-timeline-scroll]')!;
+                return (el.scrollHeight + el.scrollTop - el.clientHeight / 2) / el.scrollHeight;
+            });
+            expect(Math.abs(at - 0.25)).toBeLessThan(0.02);
+            await until(allHaveToolbars, true);
+        });
+    });
+});

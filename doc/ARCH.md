@@ -5,11 +5,12 @@ This document tracks the ongoing refactor from a large procedural content script
 ## Current Shape
 
 ```
-BootstrapOrchestrator
+PageController (content.ts: one mount, one unmount)
  ├─ RenderScheduler (debounced refresh loop)
- ├─ ThreadDom + ChatGptThreadAdapter (discovery + fallback heuristics)
+ ├─ ThreadDom + ChatGptThreadAdapter (discovery)
  ├─ StorageService / ConfigService (chrome.storage glue)
  ├─ ThreadMetadataService + ThreadMetadataController (thread header toolbar)
+ ├─ ThreadIndex (all messages seen, also unloaded ones)
  ├─ MessageMetaRegistry (per-message cache shared by services)
  ├─ FocusService + FocusController (state machine + UI syncing)
  ├─ TopPanelController (Search/Tags panels)
@@ -28,12 +29,18 @@ BootstrapOrchestrator
 - Ambient constants include `TAGALYST_DEFAULT_CONFIG`/`TAGALYST_CONFIG_STORAGE_KEY`, `tagalystStorage`, `EXT_ATTR`, and the `Utils` namespace. Runtime helpers such as `ThreadMetadataService` and `deriveThreadId` are attached to `globalThis`.
 
 ### ThreadDom, Adapters, and Scheduler
-- `ChatGptThreadAdapter` still owns MutationObserver wiring and produces `MessageAdapter` / `PairAdapter` instances, but `ThreadDom` now provides the shared fallback heuristics (enumerating messages, building pairs, finding navigation nodes). Controllers never touch `default*` helpers directly anymore.
+- `Utils.findMessages` and its neighbours hold every selector for ChatGPT's messages, in both page structures. `ThreadDom` finds the scroll container around them and groups them into pairs: a user message starts a pair, everything up to the next one answers it.
+- `DomMessageAdapter.for(el)` caches the text of a message until `DomWatcher` reports a change inside it.
 - `RenderScheduler` replaces the ad-hoc `requestRefresh` globals. It stores the active async render callback and coalesces `requestAnimationFrame` ticks so config changes, MutationObserver events, and focus toggles all reuse the same queueing mechanism.
+
+### ThreadIndex
+- ChatGPT keeps only the messages near the viewport in the page. Each render merges them into the index, which keeps order, text, stored values and last position of the rest, without holding on to their elements.
+- `complete` is false while the start of the chat or a part in between has not been seen. Numbers and exact counts depend on it.
+- `ScrollSpace` hides whether the scroller runs forward or, as in the 2026 structure, in reverse with negative `scrollTop`.
 
 ### StorageService + ConfigService
 - Storage access continues to flow through `StorageService.read`/`write` and the `readMessage` / `writeMessage` helpers so every caller uses adapter-derived keys.
-- `ConfigService` now receives the scheduler instance. Whenever it applies an update it (a) enforces feature invariants (clearing search/tags when disabled), (b) notifies listeners, (c) asks `FocusController` to re-evaluate modes, and (d) schedules a render. There are no remaining free functions such as `isSearchEnabled`; everything goes through this service.
+- `ConfigService` notifies listeners of an update and schedules a render. The listener in `content.ts` clears search and tags when they are disabled and shows or removes each surface.
 
 ### MessageMetaRegistry
 - Replaces the old `messageState` Map with a typed registry that can `ensure`, `update`, `resolveAdapter`, and garbage-collect metadata per DOM element. Controllers/services no longer need to remember how metadata is stored; they call registry helpers instead.
@@ -56,22 +63,18 @@ BootstrapOrchestrator
 - Exposes a selection palette (Highlight / Annotate / Remove) that appears only when the user selects text inside a single message. Hover tooltips reuse stored annotations, and highlight IDs feed into the overview ruler so marked regions show up in the minimap.
 
 ### OverviewRulerController
-- Renders the left-hand “overview ruler,” a slim scrollbar-like track that mirrors the entire thread. It lays out message number ticks, focus markers (stars/tags/search hits), highlight markers, and a viewport thumb that tracks real scroll position.
-- Supports hover expansion plus click/drag interactions that scroll the actual conversation. Marker columns are deterministic: message ticks, focus glyphs, and special markers all share the same coordinate system so navigation feels natural.
+- Draws the thread index at the scale of the bar: prompt ticks and numbers thinned to what fits, one glyph where several would overlap, a viewport box with a minimum height. Positions are measured only when content or size changes; scrolling moves the box and nothing else.
+- Click, drag and wheel scroll the conversation. A click within 6 px of a star, tag or search mark goes to that message.
 
 ### ThreadActions + ExportController
 - `ThreadActions` gained helpers to keep collapse button glyphs in sync, so no other code pokes `.ext-collapse` buttons directly.
 - `ExportController` became a pure dependency of the toolbar; the obsolete `runExport`/`exportThreadToMarkdown` wrappers were removed.
 
-### BootstrapOrchestrator
-- Sets up config, adapters, controllers, and the render loop. During each refresh it:
-  1. Resolves message/pair adapters via `threadDom`.
-  2. Reads storage in a single batch.
-  3. Hydrates the `MessageMetaRegistry`.
-  4. Asks `ToolbarController` to inject/update controls.
-  5. Updates tag frequency data for the top panel.
-  6. Delegates focus button refreshes to `FocusController`.
-- Teardown is encapsulated inside the orchestrator so SPA navigations or failures have a single cleanup path.
+### PageController
+- `sync()` runs on start and on every URL change: unmount, load the config, wait for the messages of the new thread (the old ones stay on screen for a while), mount.
+- `applySurfaces()` shows or removes the optional parts according to the options.
+- `checkHealth()` runs every 800 ms with the URL poll and repairs what the site has replaced: transcript, page header, chat list. The title bar sits beside the model selector, and floats over the transcript while there is none.
+- `ThreadRenderService` does each render: read storage in one batch, merge the index, update toolbars, tags, overview and thread metadata. A change in storage triggers it, also from another tab.
 
 ### Utilities
 - Stateless helpers live in the `Utils` namespace (hashing, text normalization, caret placement, floating editor positioning, DOM ownership markers). Anything that needs state moved into one of the services/controllers above.
@@ -99,8 +102,8 @@ The content script is modular; `content.ts` orchestrates services/controllers/ad
 ## Known Risks / Quality Focus
 - Globals/imports are fragile and scattered; plan to centralize ambient attachments and consider a future MV3-safe module strategy without breaking classic content scripts.
 - Controllers sometimes carry state and DOM knowledge; push state into services with clear contracts and keep controllers thin.
-- Render scheduling is ad hoc despite `RenderScheduler`; enforce a single render loop for refresh requests to avoid races.
+- The key of a message contains the URL path. Moving a chat into a project changes the path, and its tags, stars and highlights are no longer found.
 - DOM coupling: `ChatGptThreadAdapter`/`ThreadDom` bake selectors; introduce a firmer adapter boundary (harvest + render) and a normalized transcript model so UI and indexing can swap data sources (DOM/API).
 - Storage/search limits: only `chrome.storage.local` is used; no transcript cache or index. IndexedDB-backed indexing plus hash-based incremental updates is the intended path.
-- Reactivity gaps: config/options should apply immediately; bootstrap/observer timing currently causes missing toolbars/markers and occasional unresponsive buttons.
-- Testing gaps: increase coverage for render/focus/search flows, bootstrap timing, and adapter heuristics; add real DOM fixtures (sanitized ChatGPT HTML) to exercise adapters and controllers against real layouts.
+- The 2026 page structure is implemented from reports, not from the live site. In particular, some reports say that the chat list no longer consists of links; labels need links.
+- Testing gaps: the browser tests run on synthetic pages; a sanitized capture of the live page is missing.

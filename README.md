@@ -44,7 +44,7 @@ Note: Tagalyst 1 was not robust in the insane ChatGPT frontend structure. This v
 3. Open `chrome://extensions` → enable **Developer mode** → **Load unpacked** → select the folder.
 
 ## Development
-- Install deps: `npm install` (brings in TypeScript + Chrome types only).
+- Install deps: `npm install`.
 - Source of truth lives in `src/content.ts` and `src/options.ts`. The emitted `.js` siblings (`content/content.js`, `options/options.js`) are what MV3 actually loads, so remember to rebuild after edits.
 - Build once: `npm run build` (runs `tsc -b` to compile both the content + options projects and rewrite the JS artifacts in-place).
 - Live edit loop: `npm run watch` to keep `tsc -b` running, then hit “Reload” on the Chrome extensions page when files update.
@@ -61,34 +61,35 @@ Note: Tagalyst 1 was not robust in the insane ChatGPT frontend structure. This v
 ## Notes
 - Data is stored locally via `chrome.storage.local` keyed by `{threadKey}:{messageKey}`.
 - Whenever ChatGPT exposes `data-message-id` on a message, that UUID becomes the `{messageKey}` input so the backend (or other tools) can correlate records 1:1. If the attribute is missing we fall back to a hash of the message text + position.
-- Message blocks are discovered via the stable `data-message-author-role` attribute (user / assistant) that ChatGPT renders on every turn. If that attribute disappears, the content script falls back to the old heuristics in `isMessageNode`.
-- The script is defensive (MutationObserver + heuristics). DOM changes on the site can still break selectors; update `isMessageNode` heuristics if needed.
+- ChatGPT marks messages in one of two ways, and both are supported: `data-message-author-role` with `data-message-id`, and since autumn 2026 `data-chatgpt-search-unit-key`. All of these selectors are in `src/content/utils.ts` (`findMessages`, `getMessageId`, `getMessageRole`).
+- The support for the 2026 structure is based on public bug reports of other extensions and has not been checked on the live site. If something doesn't show up, paste `scripts/dom-shape.js` into the DevTools console of an open chat: it copies the structure of the page without its text.
+- ChatGPT unloads messages far from the viewport in long chats. Tagalyst remembers the messages it has seen since the chat was opened: they stay on the overview ruler, in tag counts, in star/tag/search navigation and in the Markdown export. Messages that were never loaded are unknown to it. Until the start of the chat has been loaded, prompts have no numbers and the count reads `12+ prompts`.
 - This extension never calls private ChatGPT APIs and avoids reparenting nodes, minimizing breakage.
 - When switching chats the extension tears down and rebuilds its UI automatically, so you can move between projects without stale controls.
-- Tests: Jest covers utilities/controllers and a load smoke; run via `npm test`. Optional E2E smoke is `npm run test:e2e` (skips unless Puppeteer/Chrome available—use `puppeteer-core` + `PUPPETEER_EXECUTABLE_PATH` or install full Puppeteer).
+- Tests: `npm test` runs the Jest suite. `PUPPETEER_EXECUTABLE_PATH=<Chromium or Chrome for Testing> npm run test:e2e` loads the built extension into a real browser and drives it on synthetic ChatGPT pages (`test/fixtures/`); without the variable these tests are skipped.
 - Page scope: UI injects only on conversation pages (`/c/...`), including project threads; project overview pages skip UI and trigger teardown. Overview ruler filters still apply on valid threads.
-- Keyboard: YAML-driven shortcuts (`content/keymap.yaml`) control navigation/collapse/export/search/star; defaults ship in the YAML and fall back to baked-in mappings if the file is unreachable.
+- Keyboard: YAML-driven shortcuts (`content/keymap.yaml`) control navigation/collapse/export/search/star; defaults ship in the YAML and fall back to baked-in mappings if the file is unreachable. A shortcut needs exactly its modifiers, so Cmd+C and other browser shortcuts are left alone.
 
 ## Development
 - Install dependencies: `npm install`
 - Run the Jest suite (non-visual helpers): `npm test`
-- Build a distributable ZIP (`dist/tagalyst2.zip`): `npm run build`
+- Build a distributable ZIP (`dist/tagalyst2.zip`): `npm run dist`
 
 ## Terminology & Pair API
 - **Thread** (`t`) is the ordered list of conversational exchanges. (Use “session” only when referring to time-bounded usage, not the DOM thread.)
-- **Pair** (`p = (q, r)`) is a single user query `q` and its assistant response `r`. There are currently no response variants, so `t = [p₀, p₁, …]`.
+- **Pair** (`p = (q, r)`) is a single user query `q` and what answers it, `r`: one assistant message or several. There are currently no response variants, so `t = [p₀, p₁, …]`.
 
-The content script exposes a tiny helper API for debugging or other extensions:
+The content script has a small helper API for debugging. It lives in the extension's own context: select **Tagalyst 2** in the context menu of the DevTools console first.
 
 ```js
 // Return all pairs in the current thread
-window.__tagalyst.getThreadPairs(); // => [{ query, queryId, response, responseId }, ...]
+window.__tagalyst.getThreadPairs(); // => [{ query, queryId, response, responseId, responses }, ...]
 
 // Return the p-th pair (0-indexed). Useful notation: p_i = getThreadPair(i).
 window.__tagalyst.getThreadPair(3);
 ```
 
-These helpers respect the same discovery logic as the UI (preferring `data-message-author-role` and falling back to heuristics).
+These helpers use the same discovery as the UI and return only messages that are in the page.
 
 
 ## Roadmap

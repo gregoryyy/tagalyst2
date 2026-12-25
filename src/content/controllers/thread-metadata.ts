@@ -1,5 +1,6 @@
 /// <reference path="../services/thread-metadata.ts" />
 /// <reference path="../controllers/editor.ts" />
+/// <reference path="../services/shadow-host.ts" />
 
 /**
  * Renders and edits thread-level metadata (name, tags, note, length).
@@ -9,7 +10,6 @@ class ThreadMetadataController {
     private nameEl: HTMLElement | null = null;
     private tagsEl: HTMLElement | null = null;
     private noteEl: HTMLElement | null = null;
-    private sizeEl: HTMLElement | null = null;
     private lengthEl: HTMLElement | null = null;
     private charsEl: HTMLElement | null = null;
     private titleMarkerEl: HTMLElement | null = null;
@@ -17,16 +17,30 @@ class ThreadMetadataController {
     private starButton: HTMLButtonElement | null = null;
     private currentThreadId: string | null = null;
     private isEditingName = false;
+    /** Whether the prompt count covers the whole thread. */
+    private complete = true;
+    private nameBeforeEdit: string | null = null;
     private titleRefreshTimer: number | null = null;
 
     constructor(private readonly service: ThreadMetadataService, private readonly editor: EditorController) { }
 
+    /** True while the header for this thread is on the page; the site may have dropped it. */
+    isMounted(threadId: string) {
+        return !!this.headerEl?.isConnected && this.currentThreadId === threadId;
+    }
+
+    remove() {
+        this.headerEl?.remove();
+        this.headerEl = null;
+        this.currentThreadId = null;
+        this.isEditingName = false;
+        if (this.titleRefreshTimer) clearTimeout(this.titleRefreshTimer);
+        this.titleRefreshTimer = null;
+    }
+
     ensure(container: HTMLElement, threadId: string) {
-        if (this.headerEl && this.currentThreadId === threadId) return this.headerEl;
-        if (this.headerEl) {
-            this.headerEl.remove();
-            this.headerEl = null;
-        }
+        if (this.isMounted(threadId)) return this.headerEl;
+        this.remove();
         const header = document.createElement('div');
         header.id = 'ext-thread-meta';
         header.className = 'ext-thread-meta ext-toolbar';
@@ -46,7 +60,6 @@ class ThreadMetadataController {
                 <div class="ext-thread-meta-name" contenteditable="true" aria-label="Thread name" style="font-size:15px;font-weight:600;line-height:1.3;"></div>
                 <div class="ext-thread-meta-sub" style="display:flex;flex-wrap:wrap;gap:6px;font-size:12px;color:#444;align-items:center;margin-top:-2px;">
                     <span class="ext-thread-meta-length"></span>
-                    <span class="ext-thread-meta-size"></span>
                     <span class="ext-thread-meta-chars"></span>
                     <span class="ext-thread-meta-tags"></span>
                     <span class="ext-thread-meta-note"></span>
@@ -61,42 +74,11 @@ class ThreadMetadataController {
             </div>
         `;
         Utils.markExtNode(header);
-        const heading = document.querySelector<HTMLElement>('main h1, main header h1, header h1');
-        const headerContainer = heading?.closest('header') || heading?.parentElement || document.querySelector<HTMLElement>('header');
-        const modeButton = headerContainer?.querySelector<HTMLElement>('button[aria-label*="mode" i],button[aria-label*=\"model\" i],button[data-testid*=\"mode\" i]');
-
-        if (modeButton && modeButton.parentElement) {
-            // Place immediately to the right of the mode selector, align with header controls.
-            modeButton.insertAdjacentElement('afterend', header);
-            const parent = modeButton.parentElement as HTMLElement;
-            parent.style.display = 'flex';
-            parent.style.alignItems = 'center';
-            parent.style.gap = '10px';
-            parent.style.flexWrap = 'nowrap';
-            parent.style.flex = '1 1 auto';
-            parent.style.minWidth = '0';
-            // Allow header row to stretch across available space
-            const headerRow = parent.closest('header');
-            if (headerRow) {
-                (headerRow as HTMLElement).style.display = 'flex';
-                (headerRow as HTMLElement).style.alignItems = 'center';
-                (headerRow as HTMLElement).style.gap = '10px';
-            }
-        } else if (heading && heading.parentElement) {
-            heading.insertAdjacentElement('afterend', header);
-            heading.parentElement.style.display = 'flex';
-            heading.parentElement.style.alignItems = 'center';
-            heading.parentElement.style.gap = '10px';
-            heading.parentElement.style.flexWrap = 'wrap';
-            heading.parentElement.style.flex = '1 1 auto';
-        } else {
-            container.parentElement?.insertBefore(header, container);
-        }
         this.headerEl = header;
+        this.place(container);
         this.nameEl = header.querySelector('.ext-thread-meta-name');
         this.tagsEl = header.querySelector('.ext-thread-meta-tags');
         this.noteEl = header.querySelector('.ext-thread-meta-note');
-        this.sizeEl = header.querySelector('.ext-thread-meta-size');
         this.lengthEl = header.querySelector('.ext-thread-meta-length');
         this.charsEl = header.querySelector('.ext-thread-meta-chars');
         this.titleMarkerEl = header.querySelector('.ext-thread-meta-title-changed');
@@ -107,7 +89,63 @@ class ThreadMetadataController {
         return header;
     }
 
-    async render(threadId: string, meta: ThreadMetadata) {
+    /**
+     * Puts the bar beside the model selector, or over the transcript while there is none. Call
+     * regularly: the site's header can appear after the thread and be replaced at any time.
+     */
+    place(container: HTMLElement) {
+        const header = this.headerEl;
+        if (!header || this.isEditingName) return;
+        const button = ThreadMetadataController.findModelButton();
+        if (button?.parentElement) {
+            if (button.nextElementSibling === header) {
+                this.keepClearOfPanels();
+                return;
+            }
+            header.classList.remove('ext-thread-meta--floating');
+            header.style.top = header.style.left = '';
+            button.after(header);
+            const row = button.parentElement;
+            Object.assign(row.style, { display: 'flex', alignItems: 'center', gap: '10px', minWidth: '0' });
+            // Let a group inside the header use its width; the header itself would grow in height.
+            if (row.tagName !== 'HEADER') row.style.flex = '1 1 auto';
+            this.keepClearOfPanels();
+            return;
+        }
+        if (!header.classList.contains('ext-thread-meta--floating') || !header.isConnected) {
+            header.classList.add('ext-thread-meta--floating');
+            shadowHostService.append(header);
+        }
+        const rect = container.getBoundingClientRect();
+        const top = `${Math.max(rect.top, 0) + 8}px`;
+        const left = `${rect.left + 40}px`;
+        if (header.style.top !== top) header.style.top = top;
+        if (header.style.left !== left) header.style.left = left;
+        this.keepClearOfPanels();
+    }
+
+    /** The search and tag panels float over the right end of the page header. */
+    private keepClearOfPanels() {
+        const header = this.headerEl!;
+        const panels = shadowHostService.getById('ext-top-panels')?.getBoundingClientRect();
+        const bar = header.getBoundingClientRect();
+        const overlaps = !!panels?.width && panels.top <= bar.bottom && panels.bottom >= bar.top;
+        const maxWidth = overlaps ? `${Math.max(200, Math.round(panels.left - bar.left - 12))}px` : '100%';
+        if (header.style.maxWidth !== maxWidth) header.style.maxWidth = maxWidth;
+    }
+
+    private static findModelButton() {
+        const names = ['[data-testid*="model-switcher"]', '[aria-label*="model" i]', '[aria-label*="mode" i]', '[data-testid*="mode" i]'];
+        for (const name of names) {
+            const button = Array.from(document.querySelectorAll<HTMLElement>(`header button${name}`))
+                .find(el => !Utils.closestMessage(el) && !el.closest('nav, aside') && !Utils.isExtensionNode(el));
+            if (button) return button;
+        }
+        return null;
+    }
+
+    async render(threadId: string, meta: ThreadMetadata, complete = this.complete) {
+        this.complete = complete;
         if (!this.headerEl || this.currentThreadId !== threadId) return;
         const pageInfo = this.readPageInfo(threadId);
         const pageTitle = pageInfo.threadTitle;
@@ -117,10 +155,10 @@ class ThreadMetadataController {
         }
         if (!this.isEditingName) {
             if (!meta.name && resolvedName && resolvedName !== 'Untitled thread') {
-                meta.name = resolvedName;
-                await this.service.write(threadId, meta);
+                meta = await this.service.update(threadId, stored => { stored.name = stored.name || resolvedName; });
+                if (!this.headerEl || this.currentThreadId !== threadId) return;
             }
-            if (this.nameEl) this.nameEl.textContent = resolvedName;
+            if (this.nameEl) this.nameEl.textContent = meta.name || resolvedName;
         }
         if (this.projectEl) {
             if (pageInfo.projectTitle) {
@@ -151,11 +189,9 @@ class ThreadMetadataController {
         if (this.noteEl) this.noteEl.textContent = meta.note || '';
         if (this.lengthEl) {
             const count = typeof meta.length === 'number' ? meta.length : 0;
-            this.lengthEl.textContent = `${count} prompt${count === 1 ? '' : 's'}`;
-        }
-        if (this.sizeEl) {
-            const size = typeof meta.size === 'number' ? meta.size : null;
-            this.sizeEl.textContent = size != null ? `${size} items` : '';
+            if (complete) this.lengthEl.textContent = `${count} prompt${count === 1 ? '' : 's'}`;
+            else this.lengthEl.textContent = `${count}+ prompts`;
+            this.lengthEl.title = complete ? '' : 'ChatGPT has not loaded the start of this chat. Scroll up to count all prompts.';
         }
         if (this.charsEl) {
             const chars = typeof meta.chars === 'number' ? meta.chars : null;
@@ -193,21 +229,21 @@ class ThreadMetadataController {
             };
         }
         if (this.nameEl) {
-            this.nameEl.addEventListener('focus', () => { this.isEditingName = true; });
+            this.nameEl.addEventListener('focus', () => {
+                this.isEditingName = true;
+                this.nameBeforeEdit = this.nameEl?.textContent || '';
+            });
             this.nameEl.addEventListener('blur', () => this.saveName(threadId));
             this.nameEl.addEventListener('keydown', (evt) => {
                 if (evt.key === 'Enter') {
                     evt.preventDefault();
-                    this.saveName(threadId);
+                    this.nameEl?.blur(); // saves
                 }
             });
         }
         if (this.starButton) {
             this.starButton.onclick = async () => {
-                const meta = await this.service.read(threadId);
-                meta.starred = !meta.starred;
-                await this.service.write(threadId, meta);
-                this.render(threadId, meta);
+                this.render(threadId, await this.service.update(threadId, meta => { meta.starred = !meta.starred; }));
             };
         }
         const editTags = this.headerEl?.querySelector<HTMLButtonElement>('.ext-thread-meta-edit-tags');
@@ -223,9 +259,7 @@ class ThreadMetadataController {
                     saveOnEnter: true,
                     onSave: async (val) => {
                         const tags = (val || '').split(',').map(t => t.trim()).filter(Boolean);
-                        meta.tags = tags;
-                        await this.service.write(threadId, meta);
-                        this.render(threadId, meta);
+                        this.render(threadId, await this.service.update(threadId, stored => { stored.tags = tags; }));
                     },
                 });
             };
@@ -242,10 +276,8 @@ class ThreadMetadataController {
                     placeholder: 'Add details…',
                     saveOnCtrlEnter: true,
                     onSave: async (val) => {
-                        const trimmed = (val || '').trim();
-                        meta.note = trimmed || undefined;
-                        await this.service.write(threadId, meta);
-                        this.render(threadId, meta);
+                        const note = (val || '').trim() || undefined;
+                        this.render(threadId, await this.service.update(threadId, stored => { stored.note = note; }));
                     },
                 });
             };
@@ -254,12 +286,11 @@ class ThreadMetadataController {
 
     private async saveName(threadId: string) {
         if (!this.nameEl) return;
-        const meta = await this.service.read(threadId);
-        const name = (this.nameEl.textContent || '').trim();
-        meta.name = name || undefined;
-        await this.service.write(threadId, meta);
+        const text = this.nameEl.textContent || '';
         this.isEditingName = false;
-        this.render(threadId, meta);
+        if (text === this.nameBeforeEdit) return; // a look is not an edit
+        const name = text.trim() || undefined;
+        this.render(threadId, await this.service.update(threadId, meta => { meta.name = name; }));
     }
 
     private scheduleTitleRefresh(threadId: string) {
@@ -269,14 +300,7 @@ class ThreadMetadataController {
         this.titleRefreshTimer = window.setTimeout(async () => {
             this.titleRefreshTimer = null;
             if (this.isEditingName || this.currentThreadId !== threadId) return;
-            const meta = await this.service.read(threadId);
-            if (meta.name) return;
-            const refreshed = this.readPageInfo(threadId).threadTitle;
-            if (refreshed && refreshed !== 'Untitled thread') {
-                meta.name = refreshed;
-                await this.service.write(threadId, meta);
-                this.render(threadId, meta);
-            }
+            this.render(threadId, await this.service.read(threadId));
         }, 800);
     }
 

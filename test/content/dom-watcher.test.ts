@@ -7,7 +7,7 @@ describe('DomWatcher', () => {
             onMutations: () => calls.push('mut'),
             onNav: () => calls.push('nav'),
             onRootChange: () => calls.push('root'),
-        });
+        }, 5);
         const container = document.createElement('div');
         document.body.appendChild(container);
         watcher.watchContainer(container);
@@ -16,7 +16,7 @@ describe('DomWatcher', () => {
         const another = document.createElement('div');
         Utils.markExtNode(another);
         container.appendChild(another);
-        await new Promise(res => setTimeout(res, 10));
+        await new Promise(res => setTimeout(res, 30));
         expect(calls).toContain('mut');
         expect(calls).toContain('root');
         watcher.teardown();
@@ -28,7 +28,7 @@ describe('DomWatcher', () => {
             onMutations: () => calls.push('mut'),
             onNav: () => calls.push('nav'),
             onRootChange: () => calls.push('root'),
-        });
+        }, 5);
         const first = document.createElement('div');
         document.body.appendChild(first);
         watcher.watchContainer(first);
@@ -37,7 +37,7 @@ describe('DomWatcher', () => {
         watcher.watchContainer(second);
         const child = document.createElement('div');
         second.appendChild(child);
-        await new Promise(res => setTimeout(res, 10));
+        await new Promise(res => setTimeout(res, 30));
         expect(calls.filter(c => c === 'root').length).toBeGreaterThanOrEqual(1);
         expect(calls).toContain('mut');
         watcher.teardown();

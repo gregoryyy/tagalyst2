@@ -13,6 +13,7 @@ type TranscriptPair = {
     index: number;
     query: TranscriptMessage | null;
     response: TranscriptMessage | null;
+    responses: TranscriptMessage[];
 };
 
 type TranscriptSnapshot = {
@@ -31,13 +32,13 @@ class TranscriptService {
         const messages = this.resolveMessages(container, adapter);
         const pairs = this.threadDom.buildPairAdaptersFromMessages(messages).map(pair => {
             const query = pair.query ? this.wrap(pair.query) : null;
-            const response = pair.response ? this.wrap(pair.response) : null;
-            return { index: pair.index, query, response };
+            const responses = pair.responses.map(message => this.wrap(message));
+            return { index: pair.index, query, response: responses[0] || null, responses };
         });
         const pairIndexByMessage = new Map<MessageAdapter, number>();
         pairs.forEach(pair => {
             if (pair.query) pairIndexByMessage.set(pair.query.adapter, pair.index);
-            if (pair.response) pairIndexByMessage.set(pair.response.adapter, pair.index);
+            pair.responses.forEach(message => pairIndexByMessage.set(message.adapter, pair.index));
         });
         return { messages: messages.map(m => this.wrap(m)), pairs, pairIndexByMessage };
     }
@@ -45,7 +46,7 @@ class TranscriptService {
     private resolveMessages(container: HTMLElement, adapter: ThreadAdapter | null): MessageAdapter[] {
         return (adapter
             ? adapter.getMessages(container)
-            : ThreadDom.defaultEnumerateMessages(container).map(el => new DomMessageAdapter(el)));
+            : ThreadDom.defaultEnumerateMessages(container).map(el => DomMessageAdapter.for(el)));
     }
 
     private wrap(adapter: MessageAdapter): TranscriptMessage {
@@ -56,7 +57,7 @@ class TranscriptService {
             text = adapter.element?.innerText || '';
         }
         return {
-            id: adapter.element?.getAttribute?.('data-message-id') || adapter.key,
+            id: adapter.key,
             role: adapter.role,
             text,
             adapter,

@@ -29,7 +29,7 @@ describe('ThreadRenderService tag/metadata flow', () => {
             }),
         };
         const messageMetaRegistry = { clear: jest.fn(), update: jest.fn() };
-        const threadMetadataService = { updateLength: jest.fn(), updateChars: jest.fn(), read: jest.fn(async () => ({})) };
+        const threadMetadataService = { update: jest.fn(async () => ({})), read: jest.fn(async () => ({})) };
         const threadMetadataController = { render: jest.fn(), ensure: noop };
         const transcriptService = new TranscriptService(new ThreadDom(() => adapter));
         const focusService = new (global as any).FocusService(configService);
@@ -108,7 +108,7 @@ describe('ThreadRenderService tag/metadata flow', () => {
             }),
         };
         const messageMetaRegistry = { clear: jest.fn(), update: jest.fn() };
-        const threadMetadataService = { updateLength: jest.fn(), updateChars: jest.fn(), read: jest.fn(async () => ({})) };
+        const threadMetadataService = { update: jest.fn(async () => ({})), read: jest.fn(async () => ({})) };
         const threadMetadataController = { render: jest.fn(), ensure: noop };
         const transcriptService = new TranscriptService(new ThreadDom(() => adapter));
         const focusService = new (global as any).FocusService(configService);

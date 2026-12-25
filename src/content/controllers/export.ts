@@ -5,74 +5,67 @@ class ExportController {
     /**
      * Copies Markdown for either the whole thread or focused messages only.
      */
-    copyThread(container: HTMLElement, focusOnly: boolean) {
+    copyThread(_container: HTMLElement, focusOnly: boolean) {
         try {
-            const md = this.buildMarkdown(container, focusOnly);
-            this.writeToClipboard(md);
+            this.writeToClipboard(this.buildMarkdown(threadIndex.items, focusOnly));
+            if (!focusOnly && !threadIndex.complete) {
+                Utils.notify('Copied the messages loaded so far. Scroll up through the chat to load the rest, then copy again.');
+            }
         } catch (err) {
             console.error('Export failed', err);
         }
     }
 
-    buildMarkdown(container: HTMLElement, focusOnly: boolean): string {
-        const pairs = threadDom.getPairs(container);
+    /** Lists prompts with their answers; with `focusOnly`, the pairs in which a message is focused. */
+    buildMarkdown(items: IndexedMessage[], focusOnly: boolean): string {
+        const pairs = new Map<number, IndexedMessage[]>();
+        items.forEach(item => pairs.set(item.pairIndex, [...(pairs.get(item.pairIndex) || []), item]));
         const sections: string[] = [];
-        pairs.forEach((pair, idx) => {
-            const num = idx + 1;
-            const isFocused = focusOnly ? focusController.isPairFocused(pair) : true;
-            if (focusOnly && !isFocused) return;
-            const query = this.extractMarkdown(pair.query);
-            const response = this.extractMarkdown(pair.response);
-            const lines: string[] = [];
-            if (query) {
-                lines.push(`### ${num}. Prompt`, '', query);
-            }
-            if (response) {
-                if (lines.length) lines.push('');
-                lines.push(`### ${num}. Response`, '', response);
-            }
-            if (lines.length) sections.push(lines.join('\n'));
+        pairs.forEach((pair, index) => {
+            if (focusOnly && !pair.some(item => focusController.isItemFocused(item))) return;
+            const textOf = (user: boolean) => pair
+                .filter(item => (item.role === 'user') === user)
+                .map(item => (item.mounted ? this.messageMarkdown(item.adapter) : item.markdown ?? item.adapter.getText()))
+                .filter(Boolean)
+                .join('\n\n');
+            const query = textOf(true);
+            const response = textOf(false);
+            if (query) sections.push(`### ${index + 1}. Prompt\n\n${query}`);
+            if (response) sections.push(`### ${index + 1}. Response\n\n${response}`);
         });
         return sections.join('\n\n');
     }
 
-    private extractMarkdown(el: HTMLElement | null) {
-        if (!el) return '';
+    private readonly markdownCache = new WeakMap<MessageAdapter, string>();
+
+    messageMarkdown(adapter: MessageAdapter) {
+        let markdown = this.markdownCache.get(adapter);
+        if (markdown === undefined) {
+            markdown = this.extractMarkdown(adapter.element);
+            this.markdownCache.set(adapter, markdown);
+        }
+        return markdown;
+    }
+
+    private extractMarkdown(el: HTMLElement) {
+        const body = '.markdown, [data-markdown-text-style="assistant-message"], [data-user-message-bubble="true"]';
         const clone = el.cloneNode(true) as HTMLElement;
         this.stripExtensionNodes(clone);
-        const content = clone.querySelector<HTMLElement>('.markdown') || clone;
-        return new MarkdownSerializer().toMarkdown(content).trim();
+        const blocks = Array.from(clone.querySelectorAll<HTMLElement>(body))
+            .filter(block => !block.parentElement?.closest(body));
+        return (blocks.length ? blocks : [clone])
+            .map(block => new MarkdownSerializer().toMarkdown(block))
+            .filter(Boolean)
+            .join('\n\n');
     }
 
     private stripExtensionNodes(root: HTMLElement) {
         root.querySelectorAll(`[${EXT_ATTR}]`).forEach(node => node.remove());
-        root.querySelectorAll('.ext-toolbar-row').forEach(node => node.remove());
         root.querySelectorAll('button').forEach(node => node.remove());
         root.querySelectorAll('svg').forEach(node => node.remove());
     }
 
     private writeToClipboard(md: string) {
-        if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
-            const plain = new Blob([md], { type: 'text/plain' });
-            const markdown = new Blob([md], { type: 'text/markdown' });
-            const item = new ClipboardItem({
-                'text/plain': plain,
-                'text/markdown': markdown,
-            });
-            navigator.clipboard.write([item]).catch(err => {
-                console.error('Export failed', err);
-                navigator.clipboard.writeText(md).catch(fallbackErr => console.error('Fallback export failed', fallbackErr));
-            });
-            return;
-        }
         navigator.clipboard.writeText(md).catch(err => console.error('Export failed', err));
     }
 } // ExportController
-
-// ---------------------- Orchestration --------------------------
-/**
- * Entry point: finds the thread, injects UI, and watches for updates.
- */
-/**
- * Coordinates thread discovery, toolbar injection, and mutation observation.
- */

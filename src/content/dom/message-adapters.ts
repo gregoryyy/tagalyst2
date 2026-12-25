@@ -9,9 +9,27 @@ class DomMessageAdapter implements MessageAdapter {
     readonly role: string;
     private textCache: string | null = null;
 
+    private static readonly cache = new WeakMap<HTMLElement, DomMessageAdapter>();
+
+    /** Reuses the adapter, and with it the extracted text, until `invalidate` is called. */
+    static for(element: HTMLElement): DomMessageAdapter {
+        const cached = DomMessageAdapter.cache.get(element);
+        const id = Utils.getMessageId(element);
+        if (cached && (!id || cached.key === id)) return cached;
+        const adapter = new DomMessageAdapter(element);
+        DomMessageAdapter.cache.set(element, adapter);
+        return adapter;
+    }
+
+    /** Call when something inside the message has changed. */
+    static invalidate(node: Node) {
+        const message = Utils.closestMessage(node);
+        if (message) DomMessageAdapter.cache.delete(message);
+    }
+
     constructor(readonly element: HTMLElement) {
         this.key = Utils.keyForMessage(element);
-        this.role = element.getAttribute('data-message-author-role') || 'unknown';
+        this.role = Utils.getMessageRole(element);
     }
 
     /**
@@ -19,10 +37,15 @@ class DomMessageAdapter implements MessageAdapter {
      */
     getText(): string {
         if (this.textCache !== null) return this.textCache;
-        const clone = this.element.cloneNode(true) as HTMLElement;
-        clone.querySelectorAll(`[${EXT_ATTR}]`).forEach(node => node.remove());
-        clone.querySelectorAll('.ext-toolbar-row').forEach(node => node.remove());
-        const source = clone.textContent ?? clone.innerText ?? '';
+        const walker = this.element.ownerDocument.createTreeWalker(this.element, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+            acceptNode: node => node.nodeType === 1 && (node as Element).hasAttribute(EXT_ATTR)
+                ? NodeFilter.FILTER_REJECT
+                : NodeFilter.FILTER_ACCEPT,
+        });
+        let source = '';
+        while (walker.nextNode()) {
+            if (walker.currentNode.nodeType === 3) source += walker.currentNode.nodeValue;
+        }
         this.textCache = Utils.normalizeText(source);
         return this.textCache;
     }
@@ -43,20 +66,26 @@ class DomMessageAdapter implements MessageAdapter {
 } // DomMessageAdapter
 
 /**
- * Default PairAdapter mapping user/assistant message pairs for navigation/export.
+ * One user prompt with everything that answers it. An answer can span several messages
+ * (reasoning or tool steps before the final one).
  */
 class DomPairAdapter implements PairAdapter {
     constructor(
         readonly index: number,
         readonly query: MessageAdapter | null,
-        readonly response: MessageAdapter | null,
+        readonly responses: MessageAdapter[] = [],
     ) { }
+
+    /** First answering message, for callers that expect a plain (query, response) pair. */
+    get response(): MessageAdapter | null {
+        return this.responses[0] || null;
+    }
 
     /**
      * Returns the defined messages, filtering out nulls.
      */
     getMessages(): MessageAdapter[] {
-        return [this.query, this.response].filter(Boolean) as MessageAdapter[];
+        return this.query ? [this.query, ...this.responses] : [...this.responses];
     }
 } // DomPairAdapter
 

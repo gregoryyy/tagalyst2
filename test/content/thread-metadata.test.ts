@@ -35,16 +35,25 @@ describe('ThreadMetadataService', () => {
         expect(storage.store['__tagalyst_thread__abc']).toEqual({ name: 'Thread', tags: ['x'] });
     });
 
-    it('updates size preserving other fields', async () => {
-        storage.store['__tagalyst_thread__abc'] = { name: 'Thread' };
-        await service.updateSize('abc', 42);
-        expect(storage.store['__tagalyst_thread__abc']).toEqual({ name: 'Thread', size: 42 });
+    it('changes one field and keeps the others', async () => {
+        storage.store['__tagalyst_thread__abc'] = { name: 'Thread', size: 10 };
+        const result = await service.update('abc', (meta: any) => { meta.length = 80; });
+        expect(storage.store['__tagalyst_thread__abc']).toEqual({ name: 'Thread', size: 10, length: 80 });
+        expect(result.length).toBe(80);
     });
 
-    it('updates length preserving other fields', async () => {
-        storage.store['__tagalyst_thread__abc'] = { name: 'Thread', size: 10 };
-        await service.updateLength('abc', 80);
-        expect(storage.store['__tagalyst_thread__abc']).toEqual({ name: 'Thread', size: 10, length: 80 });
+    it('does not lose concurrent updates', async () => {
+        await Promise.all([
+            service.update('abc', (meta: any) => { meta.length = 3; }),
+            service.update('abc', (meta: any) => { meta.starred = true; }),
+        ]);
+        expect(storage.store['__tagalyst_thread__abc']).toEqual({ length: 3, starred: true });
+    });
+
+    it('writes nothing when nothing changed', async () => {
+        storage.store['__tagalyst_thread__abc'] = { length: 3 };
+        await service.update('abc', (meta: any) => { meta.length = 3; });
+        expect(storage.written).toEqual({});
     });
 });
 

@@ -3,6 +3,7 @@
 /// <reference path="../../types/domain.d.ts" />
 /// <reference path="../../types/globals.d.ts" />
 /// <reference path="./message-adapters.ts" />
+/// <reference path="../services/thread-index.ts" />
 /**
  * Provides DOM traversal helpers abstracted behind the ThreadAdapter interface.
  */
@@ -73,69 +74,24 @@ class ThreadDom {
         return ThreadDom.buildDomPairAdaptersFromMessages(messages);
     }
 
+    /**
+     * The scroll container around the messages, or `main` while there are none (or no scroller).
+     * Must contain every message: ownership checks, observers, and the ruler depend on it.
+     */
     static defaultFindTranscriptRoot(): HTMLElement {
-        const main = (document.querySelector('main') as HTMLElement) || document.body;
-        const messageNodes = Array.from(document.querySelectorAll<HTMLElement>('[data-testid^="conversation-turn"], [data-message-author-role]'));
-
-        // Prefer a scrollable ancestor of the conversation messages (avoids picking nav/sidebar).
-        const ancestorCandidates = messageNodes
-            .map(node => node.closest<HTMLElement>('main, section, article, div'))
-            .filter(Boolean) as HTMLElement[];
-
-        const scored = ancestorCandidates.map(el => {
-            const s = getComputedStyle(el);
-            const scrollable = s.overflowY === 'auto' || s.overflowY === 'scroll';
-            const score = (scrollable ? 2 : 0) + (el.clientHeight || 0) / 1000;
-            return { el, score };
-        });
-
-        if (scored.length) {
-            scored.sort((a, b) => b.score - a.score);
-            return scored[0].el;
-        }
-
-        // Fallback to a large scrollable region under main.
-        const candidates = Array.from(main.querySelectorAll<HTMLElement>('*')).filter(el => {
-            const s = getComputedStyle(el);
-            const scrollable = s.overflowY === 'auto' || s.overflowY === 'scroll';
-            return scrollable && el.clientHeight > 300 && el.children.length > 1;
-        });
-        return (candidates.sort((a, b) => b.clientHeight - a.clientHeight)[0]) || main;
-    }
-
-    private static isMessageNode(el: HTMLElement | null) {
-        if (!el) return false;
-        return !!el.getAttribute?.('data-message-author-role');
+        const main = document.querySelector<HTMLElement>('main');
+        const message = (main && Utils.findMessages(main)[0]) || Utils.findMessages(document)[0];
+        return ScrollSpace.findScroller(message?.parentElement || null) || main || document.body;
     }
 
     static defaultEnumerateMessages(root: HTMLElement): HTMLElement[] {
-        const nodes = Array.from(root.querySelectorAll<HTMLElement>('[data-message-author-role]'));
-        if (nodes.length) return nodes;
-        const out: HTMLElement[] = [];
-        root.querySelectorAll<HTMLElement>('article, div').forEach(child => {
-            if (ThreadDom.isMessageNode(child)) out.push(child);
-        });
-        return out;
-    }
-
-    static defaultDerivePairs(messages: HTMLElement[]): TagalystPair[] {
-        const pairs: TagalystPair[] = [];
-        for (let i = 0; i < messages.length; i += 2) {
-            const query = messages[i];
-            if (!query) break;
-            const response = messages[i + 1] || null;
-            pairs.push({
-                query,
-                response,
-                queryId: Utils.getMessageId(query),
-                responseId: response ? Utils.getMessageId(response) : null,
-            });
-        }
-        return pairs;
+        return Utils.findMessages(root);
     }
 
     static defaultGetPairs(root: HTMLElement): TagalystPair[] {
-        return ThreadDom.defaultDerivePairs(ThreadDom.defaultEnumerateMessages(root));
+        return ThreadDom.buildDomPairAdaptersFromMessages(
+            ThreadDom.defaultEnumerateMessages(root).map(el => DomMessageAdapter.for(el)),
+        ).map(ThreadDom.toTagalystPair);
     }
 
     static defaultGetPromptNodes(root: HTMLElement): HTMLElement[] {
@@ -159,18 +115,23 @@ class ThreadDom {
         return {
             query: queryEl,
             response: responseEl,
+            responses: pair.responses.map(message => message.element),
             queryId: queryEl ? Utils.getMessageId(queryEl) : null,
             responseId: responseEl ? Utils.getMessageId(responseEl) : null,
         };
     }
 
+    /** Starts a pair at every user message; whatever follows until the next one answers it. */
     static buildDomPairAdaptersFromMessages(messages: MessageAdapter[]): DomPairAdapter[] {
         const pairs: DomPairAdapter[] = [];
-        for (let i = 0; i < messages.length; i += 2) {
-            const query = messages[i] || null;
-            const response = messages[i + 1] || null;
-            pairs.push(new DomPairAdapter(pairs.length, query, response));
-        }
+        messages.forEach(message => {
+            if (message.role === 'user') {
+                pairs.push(new DomPairAdapter(pairs.length, message));
+                return;
+            }
+            if (!pairs.length) pairs.push(new DomPairAdapter(0, null));
+            pairs[pairs.length - 1].responses.push(message);
+        });
         return pairs;
     }
 } // ThreadDom

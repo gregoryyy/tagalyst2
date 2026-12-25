@@ -3,97 +3,83 @@
 
 type DomWatcherHandlers = {
     onMutations: () => void;
+    /** Called at once for every changed node. */
+    onChanged?: (node: Node) => void;
     onNav: () => void;
+    /** Called on every URL poll that found no navigation. */
+    onTick?: () => void;
     onRootChange?: (prev: HTMLElement | null, next: HTMLElement | null) => void;
 };
 
 /**
- * Centralizes DOM/URL watching and emits normalized events for render orchestration.
+ * Watches the transcript for site changes and the address for SPA navigation.
  */
 class DomWatcher {
     private mutationObserver: MutationObserver | null = null;
+    private mutationTimer: number | null = null;
     private lastHref: string = location.href;
     private urlTimer: number | null = null;
     private currentRoot: HTMLElement | null = null;
-    private historyPatched = false;
-    private readonly handleHistoryEvent = () => this.checkUrl();
+    private readonly checkUrl = () => {
+        if (location.href === this.lastHref) return false;
+        this.lastHref = location.href;
+        this.handlers.onNav();
+        return true;
+    };
 
-    constructor(private readonly handlers: DomWatcherHandlers) { }
+    constructor(private readonly handlers: DomWatcherHandlers, private readonly mutationDelayMs = 150) { }
 
     /**
-     * Begins observing transcript container mutations.
+     * Begins observing transcript container mutations. Bursts (streaming answers) are
+     * reported at most once per delay.
      */
     watchContainer(container: HTMLElement | null) {
         this.stopMutationObserver();
         const prev = this.currentRoot;
-        if (this.currentRoot !== container) {
-            this.handlers.onRootChange?.(prev, container);
+        if (prev !== container) {
             this.currentRoot = container;
+            this.handlers.onRootChange?.(prev, container);
         }
         if (!container) return;
         this.mutationObserver = new MutationObserver(records => {
-            if (!this.currentRoot) return;
-            if (records.some(Utils.mutationTouchesExternal)) {
+            const external = records.filter(Utils.mutationTouchesExternal);
+            external.forEach(record => this.handlers.onChanged?.(record.target));
+            if (this.mutationTimer !== null || !external.length) return;
+            this.mutationTimer = window.setTimeout(() => {
+                this.mutationTimer = null;
                 this.handlers.onMutations();
-            }
+            }, this.mutationDelayMs);
         });
-        this.mutationObserver.observe(container, { childList: true, subtree: true });
+        this.mutationObserver.observe(container, { childList: true, characterData: true, subtree: true });
     }
 
     /**
-     * Starts SPA URL change detection.
+     * Starts SPA URL change detection. Content scripts live in an isolated world, so patching
+     * history.pushState would not see the page's calls; the Navigation API does. The poll
+     * covers browsers without it.
      */
     watchUrl() {
-        this.lastHref = location.href;
         this.stopUrlWatch();
-        this.patchHistory();
-        window.addEventListener('popstate', this.handleHistoryEvent);
-        window.addEventListener('tagalyst:locationchange', this.handleHistoryEvent);
-        this.urlTimer = window.setInterval(() => this.checkUrl(), 800);
-    }
-
-    private checkUrl() {
-        if (location.href === this.lastHref) return;
         this.lastHref = location.href;
-        this.handlers.onNav();
-    }
-
-    private patchHistory() {
-        if (this.historyPatched) return;
-        const w = window as any;
-        if (w.__tagalystHistoryPatched) {
-            this.historyPatched = true;
-            return;
-        }
-        const dispatch = () => window.dispatchEvent(new Event('tagalyst:locationchange'));
-        const wrap = (key: 'pushState' | 'replaceState') => {
-            const original = history[key];
-            history[key] = function (this: History, ...args: any[]) {
-                const result = (original as any).apply(this, args);
-                dispatch();
-                return result;
-            } as any;
-        };
-        wrap('pushState');
-        wrap('replaceState');
-        w.__tagalystHistoryPatched = true;
-        this.historyPatched = true;
+        (window as any).navigation?.addEventListener('currententrychange', this.checkUrl);
+        window.addEventListener('popstate', this.checkUrl);
+        this.urlTimer = window.setInterval(() => {
+            if (!this.checkUrl()) this.handlers.onTick?.();
+        }, 800);
     }
 
     stopMutationObserver() {
-        if (this.mutationObserver) {
-            this.mutationObserver.disconnect();
-            this.mutationObserver = null;
-        }
+        this.mutationObserver?.disconnect();
+        this.mutationObserver = null;
+        if (this.mutationTimer !== null) clearTimeout(this.mutationTimer);
+        this.mutationTimer = null;
     }
 
     stopUrlWatch() {
-        if (this.urlTimer) {
-            clearInterval(this.urlTimer);
-            this.urlTimer = null;
-        }
-        window.removeEventListener('popstate', this.handleHistoryEvent);
-        window.removeEventListener('tagalyst:locationchange', this.handleHistoryEvent);
+        if (this.urlTimer !== null) clearInterval(this.urlTimer);
+        this.urlTimer = null;
+        (window as any).navigation?.removeEventListener('currententrychange', this.checkUrl);
+        window.removeEventListener('popstate', this.checkUrl);
     }
 
     teardown() {

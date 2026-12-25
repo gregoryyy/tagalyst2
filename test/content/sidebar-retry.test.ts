@@ -31,6 +31,7 @@ describe('Sidebar/project label retries', () => {
         link.href = '/c/abc123';
         nav.appendChild(link);
         document.body.appendChild(nav);
+        controller.checkHealth(); // runs every 800 ms in the page
         await new Promise(resolve => setTimeout(resolve, 400)); // allow retry
         const badges = nav.querySelectorAll('[data-ext="labels"]');
         expect(badges.length).toBe(1);

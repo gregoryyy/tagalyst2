@@ -4,8 +4,6 @@
 class HighlightController {
     constructor(
         private readonly storage: StorageService,
-        private readonly overviewRuler: OverviewRulerController,
-        private readonly requestRender: () => void = () => { },
     ) { }
     private selectionMenu: HTMLElement | null = null;
     private selectionButton: HTMLButtonElement | null = null;
@@ -27,7 +25,7 @@ class HighlightController {
     private hoverTooltip: HTMLElement | null = null;
     private hoverActiveId: string | null = null;
     private pointerPos: { x: number; y: number } | null = null;
-    private hoverLoopId: number | null = null;
+    private readonly appliedSignature = new Map<string, string>();
     private readonly onMouseMove = (evt: MouseEvent) => this.handleMouseMove(evt);
     private readonly cssHighlightSupported = typeof CSS !== 'undefined' && 'highlights' in CSS && typeof (window as any).Highlight !== 'undefined';
 
@@ -43,7 +41,8 @@ class HighlightController {
         document.addEventListener('selectionchange', handler);
         document.addEventListener('mousedown', (evt) => this.handleDocumentMouseDown(evt), true);
         document.addEventListener('mousemove', this.onMouseMove, true);
-        this.startHoverLoop();
+        // Scrolling moves highlights under a resting pointer.
+        document.addEventListener('scroll', () => this.evaluateHover(), { capture: true, passive: true });
         this.initialized = true;
     }
 
@@ -59,9 +58,9 @@ class HighlightController {
         this.annotatedHighlightNames.clear();
         this.highlightIdsByMessage.clear();
         this.highlightMeta.clear();
+        this.appliedSignature.clear();
         this.syncHighlightStyle();
         this.hideHoverTooltip();
-        this.requestRender();
     }
 
     /**
@@ -71,12 +70,17 @@ class HighlightController {
         const adapterRef = adapter ?? messageMetaRegistry.resolveAdapter(messageEl);
         if (!threadKey || !this.cssHighlightSupported) return;
         const messageKey = this.getMessageKey(adapterRef, threadKey);
-        this.clearMessageHighlights(messageKey);
         const normalized = this.normalizeHighlights(highlights);
+        const signature = JSON.stringify(normalized);
+        if (this.appliedSignature.get(messageKey) === signature && this.rangesIntact(messageEl, messageKey)) return;
+        this.clearMessageHighlights(messageKey);
         if (!normalized.length) return;
+        this.appliedSignature.set(messageKey, signature);
         const ids = new Set<string>();
+        const text = this.readText(messageEl);
         for (const entry of normalized) {
-            const built = this.buildRange(messageEl, entry.start, entry.end);
+            const start = this.locateEntry(text, entry);
+            const built = this.buildRange(messageEl, start, start + entry.end - entry.start);
             if (!built) continue;
             const highlight = new (window as any).Highlight(built.range);
             const name = this.getHighlightName(entry.id);
@@ -94,11 +98,43 @@ class HighlightController {
             this.highlightIdsByMessage.set(messageKey, ids);
         }
         this.syncHighlightStyle();
-        this.requestRender();
+    }
+
+    private readText(messageEl: HTMLElement) {
+        const walker = document.createTreeWalker(messageEl, NodeFilter.SHOW_TEXT);
+        let text = '';
+        while (walker.nextNode()) {
+            if (!Utils.closestExtNode(walker.currentNode)) text += walker.currentNode.nodeValue;
+        }
+        return text;
+    }
+
+    /**
+     * Stored offsets count from the start of the message element, whose surroundings (labels,
+     * tool output) change with the site. If they no longer match, takes the nearest occurrence.
+     */
+    private locateEntry(text: string, entry: HighlightEntry) {
+        const saved = entry.text;
+        if (!saved || saved.length !== entry.end - entry.start || text.startsWith(saved, entry.start)) return entry.start;
+        const after = text.indexOf(saved, entry.start);
+        const before = text.lastIndexOf(saved, entry.start);
+        if (before < 0) return after < 0 ? entry.start : after;
+        return after < 0 || entry.start - before <= after - entry.start ? before : after;
+    }
+
+    /** False when the site re-rendered the text under a highlight, which collapses its range. */
+    private rangesIntact(messageEl: HTMLElement, messageKey: string) {
+        const ids = this.highlightIdsByMessage.get(messageKey);
+        if (!ids) return false;
+        return Array.from(ids).every(id => {
+            const range = this.highlightMeta.get(id)?.range;
+            return !!range && !range.collapsed && messageEl.contains(range.commonAncestorContainer);
+        });
     }
 
     private clearMessageHighlights(messageKey: string) {
         if (!this.cssHighlightSupported) return;
+        this.appliedSignature.delete(messageKey);
         const ids = this.highlightIdsByMessage.get(messageKey);
         if (!ids) return;
         for (const id of ids) {
@@ -112,39 +148,13 @@ class HighlightController {
             this.highlightMeta.delete(id);
         }
         this.syncHighlightStyle();
-        this.requestRender();
     }
 
-    /**
-     * Builds ruler marker entries based on highlight positions.
-     */
-    getOverviewMarkers(adapters: MessageAdapter[], threadKey: string): MarkerDatum[] {
-        if (!this.cssHighlightSupported || !adapters?.length) return [];
-        const markers: MarkerDatum[] = [];
-        for (const adapter of adapters) {
-            const el = adapter?.element;
-            if (!el || !document.contains(el)) continue;
-            if (el.classList.contains('ext-collapsed')) continue;
-            const key = this.getMessageKey(adapter, threadKey);
-            const ids = this.highlightIdsByMessage.get(key);
-            if (!ids?.size) continue;
-            for (const id of ids) {
-                const meta = this.highlightMeta.get(id);
-                const range = meta?.range;
-                if (!range) continue;
-                const rect = range.getBoundingClientRect();
-                if (!rect) continue;
-                const docCenter = this.overviewRuler.measureScrollSpaceCenter(rect);
-                if (typeof docCenter !== 'number' || !Number.isFinite(docCenter)) continue;
-                markers.push({
-                    docCenter,
-                    visualCenter: docCenter,
-                    kind: 'highlight',
-                    label: meta?.annotation ? 'annotated' : null
-                });
-            }
-        }
-        return markers;
+    /** Highlights drawn in a message, for the overview ruler. */
+    getRanges(adapter: MessageAdapter) {
+        if (adapter.element.classList.contains('ext-collapsed')) return [];
+        const ids = this.highlightIdsByMessage.get(this.getMessageKey(adapter, Utils.getThreadKey()));
+        return Array.from(ids || [], id => this.highlightMeta.get(id)!).filter(Boolean);
     }
 
     private getMessageKey(adapter: MessageAdapter, threadKey: string) {
@@ -281,7 +291,13 @@ class HighlightController {
             delete value.highlights;
         }
         await this.storage.writeMessage(threadKey, adapter, value);
-        this.applyHighlights(messageEl, next, adapter, threadKey);
+        this.commit(messageEl, adapter, threadKey, value);
+    }
+
+    /** Shows a saved change at once: in the message cache and on the page. */
+    private commit(messageEl: HTMLElement, adapter: MessageAdapter, threadKey: string, value: MessageValue) {
+        messageMetaRegistry.update(messageEl, { value });
+        this.applyHighlights(messageEl, value.highlights, adapter, threadKey);
     }
 
     private scheduleSelectionCheck() {
@@ -342,11 +358,7 @@ class HighlightController {
     }
 
     private findMessage(node: Node | null) {
-        if (!node) return null;
-        if (node.nodeType === Node.ELEMENT_NODE) {
-            return (node as Element).closest<HTMLElement>('[data-message-author-role]');
-        }
-        return node.parentElement?.closest<HTMLElement>('[data-message-author-role]') || null;
+        return Utils.closestMessage(node);
     }
 
     private showSelectionMenu(range: Range) {
@@ -467,7 +479,7 @@ class HighlightController {
             highlights.sort((a, b) => a.start - b.start);
             value.highlights = highlights;
             await this.storage.writeMessage(threadKey, adapter, value);
-            this.applyHighlights(message, highlights, adapter, threadKey);
+            this.commit(message, adapter, threadKey, value);
         }
         const selection = window.getSelection();
         selection?.removeAllRanges();
@@ -502,7 +514,7 @@ class HighlightController {
                 }
                 value.highlights = highlights;
                 await this.storage.writeMessage(threadKey, adapter, value);
-                this.applyHighlights(message, highlights, adapter, threadKey);
+                this.commit(message, adapter, threadKey, value);
                 this.selectionTargetEntry = target;
                 if (this.annotationPreview) {
                     if (trimmed) {
@@ -525,7 +537,7 @@ class HighlightController {
 
     private showHoverTooltip(text: string, pointer: { x: number; y: number }, id: string) {
         const tooltip = this.ensureHoverTooltip();
-        tooltip.textContent = text || 'Hello World';
+        tooltip.textContent = text;
         tooltip.style.display = 'block';
         tooltip.style.opacity = '0';
         const { offsetWidth, offsetHeight } = tooltip;
@@ -565,14 +577,6 @@ class HighlightController {
         return this.hoverTooltip;
     }
 
-    private startHoverLoop() {
-        const step = () => {
-            this.evaluateHover();
-            this.hoverLoopId = requestAnimationFrame(step);
-        };
-        this.hoverLoopId = requestAnimationFrame(step);
-    }
-
     private evaluateHover() {
         if (!this.pointerPos || !this.highlightMeta.size) {
             this.hideHoverTooltip();
@@ -586,7 +590,7 @@ class HighlightController {
             for (const rect of Array.from(rects)) {
                 if (rect.width <= 0 || rect.height <= 0) continue;
                 if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) {
-                    match = { text: meta.annotation || 'Hello World', rect, id };
+                    match = { text: meta.annotation, rect, id };
                     break;
                 }
             }
