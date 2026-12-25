@@ -3,7 +3,7 @@
 
 siteDefinitions.push((() => {
     const CHAT_LINK = 'a[href*="/c/"]';
-    const chatId = (path: string) => path.match(/\/c\/([^/?#]+)/)?.[1] || null;
+    const { chatId } = SITES.chatgpt;
     const rows = (root: Element, selector: string): ChatRow[] =>
         Array.from(root.querySelectorAll<HTMLElement>(selector))
             .map(el => ({ el, chatId: chatId(el.getAttribute('href') || '') || '' }))
@@ -11,11 +11,7 @@ siteDefinitions.push((() => {
 
     return {
         site: 'chatgpt',
-        label: 'ChatGPT',
-        hosts: SITE_HOSTS.chatgpt,
-
-        chatId,
-        chatPath: id => `/c/${id}`,
+        ...SITES.chatgpt,
         projectId: path => path.match(/\/g\/([^/]+)/)?.[1] || null,
         isProjectPage: path => /\/g\/.*\/project\/?$/.test(path),
 

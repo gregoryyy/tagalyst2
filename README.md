@@ -59,7 +59,8 @@ Note: Tagalyst 1 was not robust in the insane ChatGPT frontend structure. This v
 - `ARCH.md` tracks the ongoing refactor and the next structural steps; skim it when touching internals so new code follows the same dependency flow.
 
 ## Notes
-- All data stays on your computer: tags, notes, stars and highlights in `chrome.storage.local`, and the text of the chats you open in a database of the extension, for the planned search over all chats. Options can turn the texts off and delete them. See [doc/STORAGE.md](doc/STORAGE.md).
+- **Library**: click the extension's icon, then “Open library”. It searches the text, titles, tags, notes and highlights of all chats you have opened, with filters, and leads to the message in its chat.
+- All data stays on your computer: tags, notes, stars and highlights in `chrome.storage.local`, and the text of the chats you open in a database of the extension, for the search over all chats. Options can turn the texts off and delete them. See [doc/STORAGE.md](doc/STORAGE.md).
 - Marks of older versions are converted on the first start. The old data stays for one version, so you can go back; what you change after the update is not visible in the older version.
 - Whenever ChatGPT exposes `data-message-id` on a message, that id names the message in storage. If it is missing we fall back to a hash of the message text + position.
 - ChatGPT marks messages in one of two ways, and both are supported: `data-message-author-role` with `data-message-id`, and since autumn 2026 `data-chatgpt-search-unit-key`. Everything specific to ChatGPT's page is in `src/sites/chatgpt.ts`; see [doc/SITES.md](doc/SITES.md).

@@ -5,6 +5,7 @@
 /// <reference path="../../types/domain.d.ts" />
 /// <reference path="../../types/globals.d.ts" />
 /// <reference path="./thread-index.ts" />
+/// <reference path="./jump.ts" />
 
 type MessageValue = MarkValue;
 
@@ -61,6 +62,11 @@ class StorageService {
     async updateChat(threadKey: string, change: ValueChange): Promise<ChatRecord> {
         const command = { type: 'chat.update', chat: this.chatRef(threadKey), change };
         return (Records.isByUser(change) ? this.sendByUser(command) : this.send(command)) as Promise<ChatRecord>;
+    }
+
+    /** The message to go to, if the library has opened this page for one. */
+    async takeJump(threadKey: string): Promise<JumpTarget | null> {
+        return await this.send({ type: 'jump.take', chatId: this.chatRef(threadKey).chatId }) as JumpTarget | null;
     }
 
     async saveTexts(threadKey: string, messages: MessageFacts[]) {

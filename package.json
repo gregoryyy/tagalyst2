@@ -1,9 +1,9 @@
 {
   "name": "tagalyst2",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "private": true,
   "scripts": {
-    "clean": "rm -rf .tsbuild content/content.js content/content content/sites content/shared content/types options/*.js options/shared options/sites options/worker options/types",
+    "clean": "rm -rf .tsbuild content/content.js content/content content/sites content/shared content/types options/*.js options/shared options/sites options/worker options/library options/types",
     "build": "tsc -b",
     "watch": "tsc -b --watch --preserveWatchOutput",
     "test": "jest",

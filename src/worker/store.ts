@@ -2,11 +2,13 @@
 /// <reference path="../shared/snippets.ts" />
 /// <reference path="./text-store.ts" />
 
-type ChatRef = { chatId: string; path?: string; projectId?: string; project?: string };
+/** From a page: the chat's id there. From the library: the key of its record. */
+type ChatRef = { chatId?: string; path?: string; projectId?: string; key?: string };
+type ChatPlace = { key: string; site: string; chatId: string; url?: string; projectId?: string; mustExist?: boolean };
 
 type StoreCommand =
     | { type: 'storage.ready' }
-    | { type: 'mark.update'; chat: ChatRef; message: MessageFacts; change: ValueChange }
+    | { type: 'mark.update'; chat: ChatRef; message: MessageFacts | { key: string }; change: ValueChange }
     | { type: 'mark.locate'; chat: ChatRef; mark: string; key: string }
     | { type: 'chat.update'; chat: ChatRef; change: ValueChange }
     | { type: 'chat.texts'; chat: ChatRef; messages: MessageFacts[] }
@@ -91,8 +93,12 @@ class TagalystStore {
         await tagalystStorage.write({ ...chats, [Records.SCHEMA_KEY]: Records.SCHEMA });
     }
 
-    private locate(chat: ChatRef, source: CommandSource) {
-        if (source.own === true) throw new Error('A chat can only be changed from its page');
+    private locate(chat: ChatRef, source: CommandSource): ChatPlace {
+        if (source.own === true) {
+            const [, site, chatId] = String(chat?.key).match(/^chat:([^:]+):(.+)$/) || [];
+            if (!site) throw new Error('Unknown chat');
+            return { key: chat.key!, site, chatId, mustExist: true };
+        }
         if (!chat?.chatId || typeof chat.chatId !== 'string') throw new Error('Chat id is missing');
         const { site, origin } = source;
         let url: string | undefined;
@@ -100,21 +106,24 @@ class TagalystStore {
             const target = new URL(chat.path, origin);
             if (target.origin === origin) url = target.href;
         }
-        return { key: Records.keyOf({ site, chatId: chat.chatId }), site, chatId: chat.chatId, url };
+        return { key: Records.keyOf({ site, chatId: chat.chatId }), site, chatId: chat.chatId, url,
+            projectId: typeof chat.projectId === 'string' ? chat.projectId : undefined };
     }
 
     /** Reads a chat, lets `change` work on it, and saves it if it is different. */
-    private async edit(chat: ReturnType<TagalystStore['locate']>, change: (record: ChatRecord) => unknown) {
+    private async edit(chat: ChatPlace, change: (record: ChatRecord) => unknown) {
         const stored = (await tagalystStorage.read([chat.key]))[chat.key];
         const record: ChatRecord = stored || { site: chat.site, chatId: chat.chatId, marks: {} };
+        if (!stored && chat.mustExist) throw new Error('This chat is not stored any more');
         const before = JSON.stringify(stored);
         if (chat.url) record.url = chat.url;
+        if (chat.projectId) record.projectId = chat.projectId;
         await change(record);
         if (JSON.stringify(record) !== before) await tagalystStorage.write({ [chat.key]: record });
         return record;
     }
 
-    private updateMark(chat: ReturnType<TagalystStore['locate']>, message: MessageFacts, change: ValueChange) {
+    private updateMark(chat: ChatPlace, message: MessageFacts | { key: string }, change: ValueChange) {
         return this.edit(chat, async record => {
             const now = this.now();
             const [id, mark] = Records.findMark(record, message.key) || [Records.makeId('m'), { keys: [message.key], createdAt: now } as Mark];
@@ -124,26 +133,26 @@ class TagalystStore {
                 return;
             }
             mark.updatedAt = now;
-            await this.describe(mark, message);
+            if ('text' in message) await this.describe(mark, message);
             record.marks[id] = mark;
         });
     }
 
-    private locateMark(chat: ReturnType<TagalystStore['locate']>, id: string, key: string) {
+    private locateMark(chat: ChatPlace, id: string, key: string) {
         return this.edit(chat, record => {
             const mark = record.marks[id];
             if (mark && !Records.findMark(record, key)) mark.keys.push(key);
         });
     }
 
-    private updateChat(chat: ReturnType<TagalystStore['locate']>, change: ValueChange) {
+    private updateChat(chat: ChatPlace, change: ValueChange) {
         return this.edit(chat, record => {
             Records.apply(record, change, Records.CHAT_FIELDS);
             if (Records.isByUser(change)) record.updatedAt = this.now();
         });
     }
 
-    private async saveTexts(chat: ReturnType<TagalystStore['locate']>, messages: MessageFacts[]) {
+    private async saveTexts(chat: ChatPlace, messages: MessageFacts[]) {
         await this.edit(chat, async record => {
             for (const message of messages) {
                 const found = Records.findMark(record, message.key);

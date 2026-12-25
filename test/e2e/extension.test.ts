@@ -55,7 +55,13 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
     };
 
     const open = async (url: string) => {
-        page = await browser.newPage();
+        await prepare(await browser.newPage());
+        await page.goto(`https://chatgpt.com${url}`);
+    };
+
+    /** Answers requests to the site with the synthetic page. */
+    const prepare = async (tab: any) => {
+        page = tab;
         await page.setViewport({ width: 1280, height: 900 });
         errors = [];
         page.on('pageerror', (err: Error) => errors.push(String(err)));
@@ -66,7 +72,6 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
             if (req.resourceType() !== 'document') return req.respond({ status: 204, body: '' });
             return req.respond({ status: 200, contentType: 'text/html', body: req.url().includes('changed') ? APP.replaceAll('data-message-author-role', 'data-by') : req.url().includes('layout=2026') ? APP_2026 : APP });
         });
-        await page.goto(`https://chatgpt.com${url}`);
     };
 
     /** Finds an element in the page or in the extension's shadow root. */
@@ -461,6 +466,103 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
         page = null;
     });
 
+    /** The library with these results shown, and what it does with a click on one. */
+    const openLibrary = async () => {
+        const library = await browser.newPage();
+        const failed: string[] = [];
+        library.on('pageerror', (err: Error) => failed.push(String(err)));
+        library.on('console', (m: any) => { if (m.type() === 'error') failed.push(m.text()); });
+        await library.setViewport({ width: 1100, height: 900 });
+        await library.goto(`chrome-extension://${extensionId}/options/library.html`);
+        await library.waitForFunction(() => !/Loading/.test(document.getElementById('count')!.textContent!));
+        const search = (query: string) => library.$eval('#query', (el: HTMLInputElement, q: string) => {
+            el.value = q;
+            el.dispatchEvent(new Event('input'));
+        }, query);
+        const results = () => library.evaluate(() => Array.from(document.querySelectorAll('article')).map(el => (el as HTMLElement).dataset.id!.replace(/^chat:chatgpt:/, '')));
+        const press = (id: string, label: string) => library.evaluate((key: string, name: string) => {
+            const card = document.querySelector(`[data-id="chat:chatgpt:${key}"]`)!;
+            const button = name === 'open' ? card.querySelector('.open') : Array.from(card.querySelectorAll('button')).find(b => b.textContent === name);
+            (button as HTMLElement).click();
+        }, id, label);
+        return { library, failed, search, results, press };
+    };
+
+    it('finds messages in the library, narrows them down and edits their marks', async () => {
+        await setStorage({ '-c-alpha:a-a1': { starred: true, tags: ['foo'] }, '-c-old:x-1': { note: 'needle from before' } });
+        await options.evaluate(() => (globalThis as any).chrome.runtime.sendMessage({ type: 'texts.clear' }));
+        await open('/c/alpha');
+        await until(async () => (await texts()).length, ALPHA.length, 8000);
+        const { library, failed, search, results, press } = await openLibrary();
+        try {
+            // Without a query: what is marked, also in chats that were not opened since.
+            await until(async () => (await results()).length, 2);
+            await search('needle');
+            await until(async () => (await results()).includes('alpha#a-u1'), true);
+            expect(await results()).toContain('alpha#a-a1');
+            expect((await results()).some((id: string) => id.startsWith('old#'))).toBe(true);
+            expect(await library.$$eval('[data-id="chat:chatgpt:alpha#a-u1"] .body mark', (els: Element[]) => els.map(el => el.textContent))).toEqual(['needle']);
+            await library.click('[data-facet="mark:star"]');
+            await until(results, ['alpha#a-a1']);
+            await library.click('[data-facet="mark:star"]');
+            await until(async () => (await results()).includes('alpha#a-u1'), true);
+
+            // A mark made here shows up in the open chat, and the other way round.
+            await press('alpha#a-u1', '☆');
+            await until(async () => (await mark('alpha', 'a-u1'))?.starred, true);
+            await page.bringToFront(); // hidden tabs are drawn when the user comes back
+            await until(() => text(`${msg('a-u1')} .ext-focus-button`), '★');
+            await library.bringToFront();
+            await press('alpha#a-u1', 'Edit tags and note');
+            await library.keyboard.type('Bar, foo');
+            await library.focus('.editor textarea');
+            await library.keyboard.type('a note');
+            await library.click('.editor button');
+            await until(async () => { const m = await mark('alpha', 'a-u1'); return [m?.tags, m?.note, m?.starred]; }, [['bar', 'foo'], 'a note', true]);
+            await search('zebra');
+            await until(results, []);
+            expect(failed).toEqual([]);
+        } finally {
+            await library.close();
+        }
+    });
+
+    it('leads from the library to the message, in the open tab or a new one', async () => {
+        await setStorage({ '-c-alpha:a-a3': { starred: true } });
+        await options.evaluate(() => (globalThis as any).chrome.runtime.sendMessage({ type: 'texts.clear' }));
+        await open('/c/alpha');
+        await until(async () => (await texts()).length, ALPHA.length, 8000);
+        const { library, failed, results, press } = await openLibrary();
+        const tabs = async () => (await browser.pages()).length;
+        const inView = () => page.evaluate((sel: string) => {
+            const el = document.querySelector(sel);
+            const box = el?.getBoundingClientRect();
+            return !!box && box.top < innerHeight && box.bottom > 0 && el!.classList.contains('ext-jump-target');
+        }, msg('a-a3'));
+        try {
+            await until(results, ['alpha#a-a3']);
+            const before = await tabs();
+            await press('alpha#a-a3', 'open');
+            await until(inView, true);
+            expect(await tabs()).toBe(before);
+            await until(() => page.evaluate(() => document.visibilityState), 'visible');
+
+            // Closed: a new tab. It cannot be given the synthetic page before it loads, so load it again
+            // with the target still waiting for it.
+            await page.close();
+            const created = new Promise<any>(resolve => browser.once('targetcreated', resolve));
+            await press('alpha#a-a3', 'open');
+            const target = await created;
+            expect(target.url() === '' || target.url() === 'about:blank' || target.url().startsWith('https://chatgpt.com/c/alpha')).toBe(true);
+            await prepare(await target.page());
+            await page.goto('https://chatgpt.com/c/alpha');
+            await until(inView, true, 8000);
+            expect(failed).toEqual([]);
+        } finally {
+            await library.close();
+        }
+    });
+
     it('two tabs change the same message without losing anything', async () => {
         await open('/c/alpha');
         await until(messagesWithToolbar, ALPHA);
@@ -729,6 +831,33 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
             expect((md.match(/^### \d+\. Prompt$/gm) || []).length).toBe(60);
             expect((md.match(/^### \d+\. Response$/gm) || []).length).toBe(60);
             expect(md).toContain('Question 60\n  indented');
+            expect(errors).toEqual([]);
+        });
+
+        it('scrolls from the library to a message that is not loaded, and gives up when it is gone', async () => {
+            await open('/c/virtual?layout=2026&n=120');
+            await until(allHaveToolbars, true);
+            const jump = (target: object) => options.evaluate(async (t: any) => {
+                const { tabs } = (globalThis as any).chrome;
+                const [tab] = await tabs.query({ url: 'https://chatgpt.com/*' });
+                return tabs.sendMessage(tab.id, { type: 'tagalyst.jump', target: t });
+            }, target);
+            const wanted = '[data-chatgpt-search-unit-key="turn-12:assistant"]';
+            const ranks = Object.fromEntries(Array.from({ length: 240 }, (_, i) =>
+                [uuid(Math.floor(i / 2) + 1, i % 2 ? 'assistant' : 'user'), i - 23]));
+            const shown = () => page.evaluate((sel: string) => {
+                const box = document.querySelector(`${sel}.ext-jump-target`)?.getBoundingClientRect();
+                return !!box && box.top >= 0 && box.top < innerHeight;
+            }, wanted);
+            await jump({ keys: [uuid(12, 'assistant')], ranks });
+            await until(shown, true, 10000);
+            // Also without knowing any neighbours: from the end upwards.
+            await scrollTo(1);
+            await sleep(3500);
+            await jump({ keys: [uuid(100, 'assistant')], ranks: {} });
+            await until(() => page.evaluate(() => !!document.querySelector('[data-chatgpt-search-unit-key="turn-100:assistant"].ext-jump-target')), true, 10000);
+            await jump({ keys: ['gone'], ranks: { [uuid(100, 'user')]: -1, [uuid(100, 'assistant')]: 1 } });
+            await until(async () => /not in the chat any more/.test(await text('#ext-notice') || ''), true, 5000);
             expect(errors).toEqual([]);
         });
 

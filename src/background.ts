@@ -19,10 +19,59 @@ declare function importScripts(...paths: string[]): void;
         return site && sender.tab ? { own: false, site, origin } : null;
     };
 
+    /** Address of a chat on a known site. */
+    const parseChat = (address: string) => {
+        try {
+            const { protocol, host, pathname } = new URL(address);
+            const site = protocol === 'https:' ? siteOfHost(host) : null;
+            const chatId = site && SITES[site].chatId(pathname);
+            return chatId ? { site, chatId } : null;
+        } catch {
+            return null;
+        }
+    };
+
+    /** Shows a chat, in its tab if it is open, and tells the page which message to go to. */
+    const openChat = async (url: string, target: unknown) => {
+        const chat = parseChat(url);
+        if (!chat) throw new Error('Not the address of a chat');
+        const patterns = SITES[chat.site!].hosts.map(host => `https://${host}/*`);
+        const open = (await api.tabs.query({ url: patterns })).find((tab: any) => {
+            const other = parseChat(tab.url || '');
+            return other?.site === chat.site && other?.chatId === chat.chatId;
+        });
+        if (open) {
+            // A tab from before the last update of the extension does not answer; then open another one.
+            const answered = await api.tabs.sendMessage(open.id, { type: 'tagalyst.jump', target }).catch(() => null);
+            if (answered) {
+                await api.tabs.update(open.id, { active: true });
+                await api.windows.update(open.windowId, { focused: true });
+                return;
+            }
+        }
+        const tab = await api.tabs.create({ url });
+        if (target) await api.storage.session.set({ [`jump:${tab.id}`]: { chatId: chat.chatId, target } });
+    };
+
+    const takeJump = async (tabId: number, chatId: string) => {
+        const key = `jump:${tabId}`;
+        const jump = (await api.storage.session.get(key))[key];
+        if (jump) await api.storage.session.remove(key);
+        return jump?.chatId === chatId ? jump.target : null;
+    };
+
     api.runtime.onMessage.addListener((message: any, sender: any, respond: (answer: unknown) => void) => {
         if (message?.type === 'tagalyst.health') {
             if (sender.id === api.runtime.id && sender.tab?.id) show(sender.tab.id, Array.isArray(message.warnings) ? message.warnings.map(String) : []);
             return undefined;
+        }
+        if (/^jump\./.test(message?.type)) {
+            const source = sourceOf(sender);
+            const task = message.type === 'jump.open' && source?.own === true ? openChat(message.url, message.target)
+                : message.type === 'jump.take' && source?.own === false ? takeJump(sender.tab.id, message.chatId) : null;
+            if (!task) return undefined;
+            task.then(value => respond({ ok: true, value }), err => respond({ ok: false, error: String(err?.message || err) }));
+            return true;
         }
         if (!/^(storage|mark|chat|texts)\./.test(message?.type)) return undefined;
         const source = sourceOf(sender);

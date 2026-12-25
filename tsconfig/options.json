@@ -15,6 +15,7 @@
     "../src/shared/**/*.ts",
     "../src/sites/hosts.ts",
     "../src/worker/**/*.ts",
+    "../src/library/**/*.ts",
     "../src/types/**/*.d.ts"
   ]
 }

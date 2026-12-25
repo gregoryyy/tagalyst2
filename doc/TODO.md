@@ -7,9 +7,9 @@ Bugs / Cleanup
 - Export of a long chat covers what has been loaded; load the rest automatically.
 
 Next
-- One library for ChatGPT, Claude and Gemini: page layer ([SITES.md](SITES.md)) and storage ([STORAGE.md](STORAGE.md)) exist, next is the library page with its search.
+- One library for ChatGPT, Claude and Gemini: page layer ([SITES.md](SITES.md)) and storage ([STORAGE.md](STORAGE.md)) exist, with the library page. Next are Claude and Gemini.
 - Snippets by logical and by semantic chunks ([STORAGE.md](STORAGE.md#snippets)).
-- One version after 0.8: remove the keys of schema 2.
+- After 0.9: remove the keys of schema 2.
 - Cross-chat operations: search/export across threads, document assembly from tags/annotations. (Issues: #7, #9)
 - UI on project overviews. (Issues: #12)
 - Performance tuning under large threads; smooth scroll/navigation and highlight rendering. (Issues: #10)

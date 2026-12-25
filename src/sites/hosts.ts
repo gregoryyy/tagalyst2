@@ -1,9 +1,25 @@
-/** Hosts of each site. The worker takes the site of a page from here, never from what the page says. */
-const SITE_HOSTS: Record<string, string[]> = {
-    chatgpt: ['chatgpt.com', 'chat.openai.com'],
+type SiteInfo = {
+    /** As shown to the user. */
+    label: string;
+    hosts: string[];
+    chatId(path: string): string | null;
+    chatPath(chatId: string): string;
 };
 
-const siteOfHost = (host: string) => Object.keys(SITE_HOSTS).find(site => SITE_HOSTS[site].includes(host)) || null;
+/**
+ * Names and addresses of the sites, also for the worker and the library, which never see a page.
+ * The worker takes the site of a page from here, never from what the page says.
+ */
+const SITES: Record<string, SiteInfo> = {
+    chatgpt: {
+        label: 'ChatGPT',
+        hosts: ['chatgpt.com', 'chat.openai.com'],
+        chatId: path => path.match(/\/c\/([^/?#]+)/)?.[1] || null,
+        chatPath: id => `/c/${id}`,
+    },
+};
 
-(globalThis as any).SITE_HOSTS = SITE_HOSTS;
+const siteOfHost = (host: string) => Object.keys(SITES).find(site => SITES[site].hosts.includes(host)) || null;
+
+(globalThis as any).SITES = SITES;
 (globalThis as any).siteOfHost = siteOfHost;

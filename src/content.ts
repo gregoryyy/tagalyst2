@@ -142,6 +142,8 @@ class PageController {
         if (!container) return;
         this.mount(container, threadId);
         await threadRenderService.renderNow();
+        const target = await storageService.takeJump(sitePage.threadKey(threadId));
+        if (target && run === this.run) this.jumpTo(target);
     }
 
     /** Shows or removes each optional surface according to the config. */
@@ -173,6 +175,11 @@ class PageController {
     onContentChange() {
         this.ensureMetadataHeader();
         requestRender();
+    }
+
+    jumpTo(target: JumpTarget) {
+        if (!this.container) return;
+        jumpService.goTo(target, this.container).catch(err => console.error('[tagalyst] jump failed', err));
     }
 
     get isMounted() {
@@ -222,6 +229,7 @@ class PageController {
 
     private unmount() {
         this.container = null;
+        jumpService.stop();
         domWatcher.watchContainer(null);
         threadRenderService.reset();
         editorController.teardown();
@@ -253,6 +261,12 @@ class PageController {
     }
 } // PageController
 
+const jumpService = new JumpService(threadIndex);
+chrome.runtime?.onMessage?.addListener((message, _sender, respond) => {
+    if (message?.type !== 'tagalyst.jump') return;
+    if (message.target) pageController.jumpTo(message.target);
+    respond(true);
+});
 const pageHealthService = new PageHealthService(() => pageController.isMounted);
 pageHealthService.listen();
 const pageController = new PageController();

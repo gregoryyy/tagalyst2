@@ -1,6 +1,6 @@
 # Shared storage
 
-Status: implemented for ChatGPT, except the library page and its search. It goes with [SITES.md](SITES.md).
+Status: implemented for ChatGPT, with the library page. It goes with [SITES.md](SITES.md).
 
 Goal: one place to find everything from ChatGPT, Claude, Gemini and later sites: marks, and the text of the chats.
 
@@ -87,15 +87,25 @@ A mark that was deleted on one computer comes back from the other, because the f
 - On disk, not encrypted: the text of every chat that is opened, titles and links. The setting "Keep the text of chats I open" turns this off, and "Delete texts" removes what is there.
 - Nothing leaves the computer. An exported file contains all of it.
 
-## Next: the library page
+## The library page
 
-Opened from the popup of the icon.
+`options/library.html`, opened from the popup of the icon. Each part that may change is on its own in `src/library/`:
 
-- **Search** over marks and texts of all sites. It returns snippets with their chat and message.
-- **Ranking** is one function from a hit's facts to a number, in a file of its own: words found and where (title, tag, note, highlight, text), marks, age.
-- **Facets** are a list of name and function: site, project, role, kind of mark, tag, period. Adding one means adding an entry, not changing the store.
-- Edits tags and notes, deletes marks, exports the list as Markdown.
-- A click opens the chat at the message. In a long chat it scrolls up until the message appears, and says so if it doesn't.
+| File | What it decides |
+|---|---|
+| `documents.ts` | what can be found: each message with its mark, and each chat; the fields that are searched |
+| `search.ts` | what matches: all words, phrases in quotes, any case; which piece of a text is shown |
+| `ranking.ts` | the order. `rankHit` turns the facts of a hit into a number, with the weights in `RANKING` |
+| `facets.ts` | the filters. A facet is an entry in `libraryFacets` with a name and a function that gives a document's values |
+| `library.ts` | the page |
+
+- Without a query the page shows everything that is marked.
+- Ranking looks at where the words are (title, tag, note, highlight, text), how often, how long the text is, whether it is marked, and its age.
+- A word that is only in the title finds the chat, not each of its messages.
+- Snippets are cut with the method from the settings; the piece with most of the words is shown.
+- Tags, notes and stars can be changed there; the changes go through the worker like all others.
 - Text from chats is shown as text, never as HTML.
 
-Search first goes through all texts without an index. An index follows if that is too slow with real data.
+**Without an index.** The page reads all texts when it opens and goes through them for each search. With 40,000 made-up messages (about 32 MB of text) in a headless browser a search took about 0.15 s. An index follows if this is too slow with real data.
+
+**Opening a hit.** The worker shows the chat in its tab, or in a new one, and passes on the message's keys and the places of its neighbours. `src/content/services/jump.ts` scrolls there. In a chat that loads only a part of itself it judges the distance by the neighbours, or goes upwards if it knows none. It stops when the user scrolls, clicks or types, and says so if the message is not there.

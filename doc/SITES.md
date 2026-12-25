@@ -1,6 +1,6 @@
 # Page layer
 
-Status: steps 1 to 3 are implemented, for ChatGPT, in `src/sites/`. It goes with [STORAGE.md](STORAGE.md).
+Status: steps 1 to 4 are implemented, for ChatGPT, in `src/sites/`. It goes with [STORAGE.md](STORAGE.md).
 
 Goal: everything the extension knows about an AI site's page is in one place per site. A vendor's change then means a change there and nowhere else, and a new vendor is a new folder.
 
@@ -102,7 +102,7 @@ Each new site is a new host in the manifest, and Chrome asks the user to accept 
 1. Done: page layer with ChatGPT behind it.
 2. Done: health state, the icon's message, Copy page structure, and saving a page without its text.
 3. Done: shared storage.
-4. Library page.
+4. Done: library page.
 5. Claude, from captured pages. The first real test of the model; expect to change it.
 6. Gemini.
 

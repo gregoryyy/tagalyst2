@@ -1,5 +1,6 @@
 /// <reference path="../content/utils.ts" />
 /// <reference path="../content/constants.ts" />
+/// <reference path="./hosts.ts" />
 
 /** How a site marks up its messages. Selectors and small functions only: no state, no page changes. */
 type MessagesVariant = {
@@ -22,13 +23,8 @@ type ChatListVariant = { name: string; find(): ChatList | null };
 type HeaderVariant = { name: string; find(page: PageModel): HTMLElement | null };
 
 /** Everything the extension knows about one site's page. See doc/SITES.md. */
-type SiteDefinition = {
+type SiteDefinition = SiteInfo & {
     site: string;
-    /** As shown to the user. */
-    label: string;
-    hosts: string[];
-    chatId(path: string): string | null;
-    chatPath(chatId: string): string;
     projectId(path: string): string | null;
     isProjectPage(path: string): boolean;
     /** Each list: the first variant that fits the page is used. */

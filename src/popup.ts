@@ -45,6 +45,10 @@
         setTimeout(() => URL.revokeObjectURL(url), 10000);
         return 'Saved. Nothing was sent.';
     });
+    byId('library').addEventListener('click', async () => {
+        await api.tabs.create({ url: api.runtime.getURL('options/library.html') });
+        window.close();
+    });
     byId('settings').addEventListener('click', () => api.runtime.openOptionsPage());
 
     const refresh = () => ask('tagalyst.status').then(showStatus).catch(() => {

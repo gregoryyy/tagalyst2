@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Tagalyst Library</title>
+    <link rel="stylesheet" href="library.css" />
+</head>
+<body>
+    <header>
+        <h1>Library</h1>
+        <input type="search" id="query" placeholder="Search all chats" aria-label="Search all chats" autocomplete="off">
+        <select id="sort" aria-label="Order">
+            <option value="relevance">Best match</option>
+            <option value="newest">Newest</option>
+        </select>
+        <button id="copy" type="button" title="Copy all results with their full text">Copy as Markdown</button>
+        <button id="settings" type="button">Settings</button>
+    </header>
+    <div class="columns">
+        <aside id="facets" aria-label="Filters"></aside>
+        <main>
+            <p id="count" role="status">Loading…</p>
+            <p id="status" role="alert"></p>
+            <p id="empty" hidden></p>
+            <div id="results"></div>
+            <button id="more" type="button" hidden>Show more</button>
+        </main>
+    </div>
+    <script src="shared/config.js"></script>
+    <script src="shared/storage.js"></script>
+    <script src="sites/hosts.js"></script>
+    <script src="shared/records.js"></script>
+    <script src="shared/snippets.js"></script>
+    <script src="worker/text-store.js"></script>
+    <script src="library/documents.js"></script>
+    <script src="library/ranking.js"></script>
+    <script src="library/facets.js"></script>
+    <script src="library/search.js"></script>
+    <script src="library/library.js"></script>
+</body>
+</html>

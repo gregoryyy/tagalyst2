@@ -51,6 +51,10 @@ class TextStore {
         return this.request(store => store.index('chat').getAll(chat));
     }
 
+    all(): Promise<TextRecord[]> {
+        return this.request(store => store.getAll());
+    }
+
     get(chat: string, key: string): Promise<TextRecord | undefined> {
         return this.request(store => store.get([chat, key]));
     }

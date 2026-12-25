@@ -1,0 +1,314 @@
+/// <reference path="./search.ts" />
+/// <reference path="../shared/config.ts" />
+/// <reference path="../shared/storage.ts" />
+
+/** The library page: search, facets, results, and changes to marks. */
+class LibraryPage {
+    private static readonly pageSize = 50;
+    private readonly api = (globalThis as any).chrome;
+    private readonly store = new TextStore();
+    private chats: Record<string, ChatRecord> = {};
+    private texts: TextRecord[] = [];
+    private docs: LibraryDoc[] = [];
+    private config: TagalystConfig = TAGALYST_DEFAULT_CONFIG;
+    private choice: FacetChoice = {};
+    private shown = LibraryPage.pageSize;
+    private results: LibraryHit[] = [];
+    private run = 0;
+    private loadedAt = 0;
+    private state = '';
+    /** Facets shown with all their values. */
+    private readonly unfolded = new Set<string>();
+    /** Results stay as they are while something in them is being edited. */
+    private editing = false;
+
+    private readonly query = this.byId<HTMLInputElement>('query');
+    private readonly sortBy = this.byId<HTMLSelectElement>('sort');
+
+    async start() {
+        let timer = 0;
+        const later = (action: () => unknown, ms: number) => { clearTimeout(timer); timer = window.setTimeout(action, ms); };
+        this.query.addEventListener('input', () => later(() => this.search(), 120));
+        this.sortBy.addEventListener('change', () => this.search());
+        this.byId('copy').addEventListener('click', () => this.copy());
+        this.byId('more').addEventListener('click', () => { this.shown += LibraryPage.pageSize; this.render(); });
+        this.byId('settings').addEventListener('click', () => this.api.runtime.openOptionsPage());
+        document.addEventListener('keydown', evt => {
+            if (evt.key !== '/' || /^(INPUT|TEXTAREA|SELECT)$/.test((evt.target as Element).tagName)) return;
+            evt.preventDefault();
+            this.query.focus();
+        });
+        let changes = 0;
+        this.api.storage.onChanged.addListener((changed: Record<string, any>, area: string) => {
+            if (area !== 'local') return;
+            Object.entries(changed).forEach(([key, { newValue }]) => {
+                if (key === TAGALYST_CONFIG_STORAGE_KEY) this.config = { ...TAGALYST_DEFAULT_CONFIG, ...newValue };
+                if (!key.startsWith(Records.PREFIX)) return;
+                if (newValue) this.chats[key] = newValue;
+                else delete this.chats[key];
+            });
+            clearTimeout(changes);
+            changes = window.setTimeout(() => this.rebuild(), 100);
+        });
+        // Texts are saved without an event; look again when the user comes back.
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden && Date.now() - this.loadedAt > 2000) this.load().catch(err => this.fail(err));
+        });
+        await this.load();
+        this.query.focus();
+    }
+
+    private byId<T extends HTMLElement = HTMLElement>(id: string) {
+        return document.getElementById(id) as T;
+    }
+
+    private fail(err: unknown) {
+        console.error('[tagalyst]', err);
+        this.byId('status').textContent = `That failed: ${(err as Error)?.message || err}`;
+    }
+
+    private async load() {
+        this.loadedAt = Date.now();
+        await this.send({ type: 'storage.ready' });
+        const [all, texts] = await Promise.all([tagalystStorage.readAll(), this.store.all()]);
+        // Marks come with events; leave the results alone if there are no new texts either.
+        const state = `${texts.length}:${texts.reduce((last, text) => Math.max(last, text.updatedAt), 0)}`;
+        if (state === this.state) return;
+        this.state = state;
+        this.config = { ...TAGALYST_DEFAULT_CONFIG, ...all[TAGALYST_CONFIG_STORAGE_KEY] };
+        this.chats = Object.fromEntries(Object.entries(all).filter(([key]) => key.startsWith(Records.PREFIX)));
+        this.texts = texts;
+        this.rebuild();
+    }
+
+    private rebuild() {
+        this.docs = LibraryDocs.build(this.chats, this.texts);
+        this.search(false);
+    }
+
+    private async send(command: object): Promise<any> {
+        const answer = await this.api.runtime.sendMessage(command);
+        if (!answer?.ok) throw new Error(answer?.error || 'The extension did not answer');
+        return answer.value;
+    }
+
+    private search(fromStart = true) {
+        if (this.editing) return;
+        if (fromStart) this.shown = LibraryPage.pageSize;
+        const now = Date.now();
+        const query = this.query.value;
+        const hits = LibrarySearch.find(this.docs, query, now);
+        this.results = LibrarySearch.sort(LibrarySearch.filter(hits, this.choice, now), this.sortBy.value as 'relevance' | 'newest');
+        this.renderFacets(hits, now);
+        this.render().catch(err => this.fail(err));
+    }
+
+    // Facets
+
+    private renderFacets(hits: LibraryHit[], now: number) {
+        const focused = (document.activeElement as HTMLElement)?.dataset?.facet;
+        this.byId('facets').replaceChildren(...libraryFacets.map(facet => {
+            const counts = LibrarySearch.countFacet(hits, facet, this.choice, now);
+            const chosen = this.choice[facet.name] || [];
+            if (!counts.length || (counts.length === 1 && !chosen.length)) return '';
+            const group = this.make('fieldset');
+            group.append(this.make('legend', facet.label));
+            const all = this.unfolded.has(facet.name) || counts.length <= 12;
+            counts.filter(({ value }, i) => all || i < 10 || chosen.includes(value)).forEach(({ value, count }) => {
+                const label = this.make('label');
+                const box = this.make('input');
+                box.type = 'checkbox';
+                box.checked = chosen.includes(value);
+                box.dataset.facet = `${facet.name}:${value}`;
+                box.addEventListener('change', () => {
+                    this.choice[facet.name] = box.checked ? [...chosen, value] : chosen.filter(v => v !== value);
+                    this.search();
+                });
+                label.append(box, this.make('span', facet.show?.(value) || value), this.make('small', String(count)));
+                group.append(label);
+            });
+            if (!all) {
+                const more = this.make('button', `All ${counts.length}`);
+                more.addEventListener('click', () => { this.unfolded.add(facet.name); this.search(false); });
+                group.append(more);
+            }
+            return group;
+        }));
+        if (focused) this.byId('facets').querySelector<HTMLElement>(`[data-facet="${CSS.escape(focused)}"]`)?.focus();
+    }
+
+    // Results
+
+    private async render() {
+        const run = ++this.run;
+        const query = this.query.value;
+        const terms = LibrarySearch.parse(query);
+        const cards = await Promise.all(this.results.slice(0, this.shown).map(({ doc }) => this.card(doc, query, terms)));
+        if (run !== this.run || this.editing) return; // a later search was faster
+        this.byId('results').replaceChildren(...cards);
+        const n = this.results.length;
+        const messages = this.texts.length;
+        this.byId('count').textContent = terms.length ? `${n.toLocaleString()} ${n === 1 ? 'result' : 'results'}`
+            : `${n.toLocaleString()} marked. Type to search ${messages.toLocaleString()} saved messages.`;
+        this.byId('empty').hidden = n > 0;
+        this.byId('empty').textContent = terms.length || Object.values(this.choice).some(values => values.length)
+            ? 'Nothing found. All words must be in a message or in what you added to it. Only chats you opened with Tagalyst are here.'
+            : 'Nothing marked yet. Star, tag or highlight something in a chat, and it shows up here.';
+        this.byId('more').hidden = n <= this.shown;
+        this.byId<HTMLButtonElement>('copy').disabled = !n;
+    }
+
+    private make<K extends keyof HTMLElementTagNameMap>(tag: K, text = '', className = ''): HTMLElementTagNameMap[K] {
+        const el = document.createElement(tag);
+        if (text) el.textContent = text;
+        if (className) el.className = className;
+        return el;
+    }
+
+    /** Text with the words of the query marked. Never HTML: it comes from web pages. */
+    private marked(text: string, spans: SnippetSpan[]) {
+        const parts: Array<string | HTMLElement> = [];
+        let at = 0;
+        spans.forEach(({ start, end }) => {
+            parts.push(text.slice(at, start), this.make('mark', text.slice(start, end)));
+            at = end;
+        });
+        return [...parts, text.slice(at)];
+    }
+
+    private async card(doc: LibraryDoc, query: string, terms: string[]) {
+        const { chat } = doc;
+        const value = LibraryDocs.valueOf(doc);
+        const card = this.make('article');
+        card.dataset.id = doc.id;
+        const mark = (text: string) => this.marked(text, LibrarySearch.findAll(text, terms));
+
+        const head = this.make('h2');
+        const open = this.make('button', '', 'open');
+        open.append(...mark(LibraryDocs.titleOf(chat)));
+        open.addEventListener('click', () => this.open(doc).catch(err => this.fail(err)));
+        head.append(open);
+        const role = doc.kind === 'chat' ? 'Chat' : { user: 'Prompt', assistant: 'Answer' }[doc.text?.role || doc.mark?.role || ''] || 'Message';
+        const info = [role, SITES[chat.site]?.label || chat.site, chat.project, doc.time && new Date(doc.time).toLocaleDateString()];
+        card.append(head, this.make('p', info.filter(Boolean).join(' · '), 'info'));
+
+        const body = this.make('p', '', 'body');
+        const fill = async () => {
+            const { text, before, after, marks } = await LibrarySearch.excerpt(doc, query, this.config);
+            body.replaceChildren(before ? '… ' : '', ...this.marked(text, marks), after ? ' …' : '');
+            return before || after;
+        };
+        const cut = doc.kind === 'message' && await fill();
+        if (doc.kind === 'message') {
+            if (!LibraryDocs.bodyOf(doc)) body.textContent = 'The text is not known yet. Open the chat once to fetch it.';
+            card.append(body);
+        }
+
+        const attached = this.make('div', '', 'attached');
+        (value.tags || []).forEach(tag => { const el = this.make('span', '', 'tag'); el.append(...mark(tag)); attached.append(el); });
+        (value.highlights || []).forEach(h => {
+            const el = this.make('blockquote');
+            el.append(...mark(h.text || ''));
+            if (h.annotation) el.append(this.make('br'), ...mark(h.annotation));
+            attached.append(el);
+        });
+        if (value.note) { const el = this.make('p', '', 'note'); el.append(...mark(value.note)); attached.append(el); }
+        if (attached.childNodes.length) card.append(attached);
+
+        const actions = this.make('div', '', 'actions');
+        const action = (text: string, run: (button: HTMLButtonElement) => unknown) => {
+            const button = this.make('button', text);
+            button.addEventListener('click', async () => { try { await run(button); } catch (err) { this.fail(err); } });
+            actions.append(button);
+            return button;
+        };
+        const star = action(value.starred ? '★' : '☆', () => this.change(doc, { set: { starred: value.starred ? null : true } }));
+        star.title = value.starred ? 'Remove star' : 'Star';
+        star.setAttribute('aria-pressed', String(!!value.starred));
+        action('Edit tags and note', () => this.edit(doc, card));
+        if (cut) {
+            let whole = false;
+            action('Show all', async button => {
+                whole = !whole;
+                button.textContent = whole ? 'Show less' : 'Show all';
+                if (whole) body.replaceChildren(...mark(LibraryDocs.bodyOf(doc)));
+                else await fill();
+            });
+        }
+        if (!Records.isEmpty(value)) {
+            action('Remove marks', () => {
+                if (!confirm('Remove the star, tags, note and highlights here? The text stays.')) return undefined;
+                return this.change(doc, {
+                    set: { starred: null, note: null }, removeTags: value.tags || [], removeHighlights: (value.highlights || []).map(h => h.id),
+                });
+            });
+        }
+        card.append(actions);
+        return card;
+    }
+
+    private edit(doc: LibraryDoc, card: HTMLElement) {
+        if (this.editing) return;
+        this.editing = true;
+        const value = LibraryDocs.valueOf(doc);
+        const form = this.make('form', '', 'editor');
+        const field = <K extends 'input' | 'textarea'>(tag: K, label: string, content: string) => {
+            const wrap = this.make('label', label);
+            const input = this.make(tag) as HTMLInputElement | HTMLTextAreaElement;
+            input.value = content;
+            wrap.append(input);
+            form.append(wrap);
+            return input;
+        };
+        const tags = field('input', 'Tags, separated by commas', (value.tags || []).join(', '));
+        const note = field('textarea', 'Note', value.note || '');
+        const save = this.make('button', 'Save');
+        const cancel = this.make('button', 'Cancel');
+        cancel.type = 'button';
+        form.append(save, cancel);
+        const close = () => { this.editing = false; form.remove(); this.search(false); };
+        cancel.addEventListener('click', close);
+        form.addEventListener('keydown', evt => { if (evt.key === 'Escape') close(); });
+        form.addEventListener('submit', async evt => {
+            evt.preventDefault();
+            const change = Records.diff(value, {
+                ...value, tags: tags.value.split(','), note: note.value.trim() || undefined,
+            }, Records.MARK_FIELDS);
+            try {
+                if (change) await this.change(doc, change);
+                close();
+            } catch (err) {
+                this.fail(err); // the form stays with what was typed
+            }
+        });
+        card.append(form);
+        tags.focus();
+    }
+
+    /** The result comes back as a change in storage. */
+    private async change(doc: LibraryDoc, change: ValueChange) {
+        const chat = { key: doc.chatKey };
+        if (doc.kind === 'chat') await this.send({ type: 'chat.update', chat, change });
+        else await this.send({ type: 'mark.update', chat, message: doc.text || { key: doc.mark!.keys[0] }, change });
+        this.byId('status').textContent = '';
+    }
+
+    private async open(doc: LibraryDoc) {
+        const url = LibrarySearch.chatLink(doc.chat);
+        if (!url) throw new Error('No address is known for this chat');
+        const keys = doc.kind === 'chat' ? [] : Array.from(new Set([...(doc.text ? [doc.text.key] : []), ...(doc.mark?.keys || [])]));
+        const ranks = doc.text ? LibraryDocs.ranks(this.texts.filter(text => text.chat === doc.chatKey), doc.text.key) : {};
+        await this.send({ type: 'jump.open', url, target: keys.length ? { keys, ranks } : null });
+    }
+
+    private async copy() {
+        await navigator.clipboard.writeText(LibrarySearch.toMarkdown(this.results));
+        this.byId('status').textContent = `Copied ${this.results.length} results.`;
+        setTimeout(() => { this.byId('status').textContent = ''; }, 3000);
+    }
+} // LibraryPage
+
+new LibraryPage().start().catch(err => {
+    console.error('[tagalyst]', err);
+    document.getElementById('status')!.textContent = `The library could not be opened: ${err?.message || err}`;
+});

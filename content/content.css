@@ -294,6 +294,13 @@
     content: '■';
 }
 
+/* The message the library has led to. */
+.ext-jump-target {
+    outline: 3px solid #2166dc;
+    outline-offset: 6px;
+    border-radius: 6px;
+}
+
 .ext-search-hit {
     position: relative;
     box-shadow: 0 0 0 2px rgba(161, 91, 253, 0.35) inset, 0 0 0 1px rgba(161, 91, 253, 0.6);
