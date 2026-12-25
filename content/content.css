@@ -17,7 +17,8 @@
     color: #111;
 }
 
-:root:has(#conversation-header-actions) {
+/* The site has buttons at the top right; see PageModel.hasHeaderActions. */
+#tagalyst-overlay-host[data-low-panels] {
     --ext-top-panels-top: calc(18px + 64px);
 }
 

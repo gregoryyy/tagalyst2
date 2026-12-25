@@ -3,7 +3,7 @@
 /**
  * Owns a single shadow root that hosts the body-mounted overlay UIs
  * (page controls, top panel, overview ruler, floating editors). Isolates
- * those UIs from the host page's CSS so ChatGPT redesigns don't bleed in.
+ * those UIs from the host page's CSS so its redesigns don't bleed in.
  *
  * Falls back to mounting in `document.body` when running outside an
  * extension context (tests, devtools harness).
@@ -70,6 +70,11 @@ class ShadowHostService {
         } catch (err) {
             console.error('[tagalyst] shadow stylesheet apply', err);
         }
+    }
+
+    /** Moves the panels below the site's own buttons at the top right. */
+    setLowPanels(low: boolean) {
+        this.host?.toggleAttribute('data-low-panels', low);
     }
 
     /**

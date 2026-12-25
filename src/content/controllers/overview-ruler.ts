@@ -1,3 +1,4 @@
+/// <reference path="../../sites/current.ts" />
 /// <reference path="../services/shadow-host.ts" />
 /// <reference path="../services/thread-index.ts" />
 
@@ -283,11 +284,8 @@ class OverviewRulerController {
     /** From below the page header to the end of the composer, always inside the window. */
     private computeBounds(container: HTMLElement) {
         const rect = container.getBoundingClientRect();
-        const header = Array.from(document.querySelectorAll<HTMLElement>('#page-header, main header'))
-            .find(el => !Utils.closestMessage(el));
-        const composer = document.querySelector<HTMLElement>('#prompt-textarea, main form textarea, main form [contenteditable="true"]');
-        const headerRect = header?.getBoundingClientRect();
-        const composerRect = (composer?.closest('form') || composer)?.getBoundingClientRect();
+        const headerRect = sitePage.pageHeader()?.getBoundingClientRect();
+        const composerRect = sitePage.composer()?.getBoundingClientRect();
         const top = Math.max(rect.top, headerRect?.height ? headerRect.bottom : 0, 0) + 4;
         const bottom = Math.min(composerRect?.height ? composerRect.bottom : rect.bottom, window.innerHeight) - 4;
         return { top, bottom: Math.max(bottom, top + 24) };

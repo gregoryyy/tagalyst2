@@ -1,3 +1,4 @@
+/// <reference path="../../sites/current.ts" />
 /**
  * Handles CSS highlighter interactions, selection menus, and hover annotations.
  */
@@ -153,7 +154,7 @@ class HighlightController {
     /** Highlights drawn in a message, for the overview ruler. */
     getRanges(adapter: MessageAdapter) {
         if (adapter.element.classList.contains('ext-collapsed')) return [];
-        const ids = this.highlightIdsByMessage.get(this.getMessageKey(adapter, Utils.getThreadKey()));
+        const ids = this.highlightIdsByMessage.get(this.getMessageKey(adapter, sitePage.threadKey()));
         return Array.from(ids || [], id => this.highlightMeta.get(id)!).filter(Boolean);
     }
 
@@ -358,7 +359,7 @@ class HighlightController {
     }
 
     private findMessage(node: Node | null) {
-        return Utils.closestMessage(node);
+        return sitePage.closestMessage(node);
     }
 
     private showSelectionMenu(range: Range) {
@@ -462,7 +463,7 @@ class HighlightController {
         evt.stopPropagation();
         const message = this.selectionMessage;
         if (!message) return;
-        const threadKey = Utils.getThreadKey();
+        const threadKey = sitePage.threadKey();
         const adapter = messageMetaRegistry.resolveAdapter(message);
         if (this.selectionMode === 'remove' && this.selectionTargetId) {
             await this.removeHighlight(message, adapter, threadKey, this.selectionTargetId);
@@ -493,7 +494,7 @@ class HighlightController {
         const message = this.selectionMessage;
         if (!message) return;
         const adapter = messageMetaRegistry.resolveAdapter(message);
-        const threadKey = Utils.getThreadKey();
+        const threadKey = sitePage.threadKey();
         const value = await this.storage.readMessage(threadKey, adapter);
         const highlights = this.normalizeHighlights(value.highlights);
         const target = highlights.find(entry => entry.id === this.selectionTargetEntry?.id);

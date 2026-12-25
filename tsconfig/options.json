@@ -10,6 +10,8 @@
   },
   "include": [
     "../src/options.ts",
+    "../src/popup.ts",
+    "../src/background.ts",
     "../src/shared/**/*.ts",
     "../src/types/**/*.d.ts"
   ]

@@ -1,8 +1,9 @@
+/// <reference path="../../sites/current.ts" />
 /// <reference path="../utils.ts" />
 /// <reference path="../constants.ts" />
 /// <reference path="../../types/domain.d.ts" />
 /**
- * Default MessageAdapter implementation built around raw ChatGPT DOM nodes.
+ * Default MessageAdapter implementation built around the site's DOM nodes.
  */
 class DomMessageAdapter implements MessageAdapter {
     readonly key: string;
@@ -14,7 +15,7 @@ class DomMessageAdapter implements MessageAdapter {
     /** Reuses the adapter, and with it the extracted text, until `invalidate` is called. */
     static for(element: HTMLElement): DomMessageAdapter {
         const cached = DomMessageAdapter.cache.get(element);
-        const id = Utils.getMessageId(element);
+        const id = sitePage.messageId(element);
         if (cached && (!id || cached.key === id)) return cached;
         const adapter = new DomMessageAdapter(element);
         DomMessageAdapter.cache.set(element, adapter);
@@ -23,13 +24,13 @@ class DomMessageAdapter implements MessageAdapter {
 
     /** Call when something inside the message has changed. */
     static invalidate(node: Node) {
-        const message = Utils.closestMessage(node);
+        const message = sitePage.closestMessage(node);
         if (message) DomMessageAdapter.cache.delete(message);
     }
 
     constructor(readonly element: HTMLElement) {
-        this.key = Utils.keyForMessage(element);
-        this.role = Utils.getMessageRole(element);
+        this.key = sitePage.messageKey(element);
+        this.role = sitePage.messageRole(element);
     }
 
     /**

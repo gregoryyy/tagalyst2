@@ -1,3 +1,4 @@
+/// <reference path="../../sites/current.ts" />
 /**
  * Handles Markdown export for full threads or focused subsets.
  */
@@ -55,11 +56,9 @@ class ExportController {
     }
 
     private extractMarkdown(el: HTMLElement) {
-        const body = '.markdown, [data-markdown-text-style="assistant-message"], [data-user-message-bubble="true"]';
         const clone = el.cloneNode(true) as HTMLElement;
         this.stripExtensionNodes(clone);
-        const blocks = Array.from(clone.querySelectorAll<HTMLElement>(body))
-            .filter(block => !block.parentElement?.closest(body));
+        const blocks = sitePage.messageBodies(clone);
         return (blocks.length ? blocks : [clone])
             .map(block => new MarkdownSerializer().toMarkdown(block))
             .filter(Boolean)

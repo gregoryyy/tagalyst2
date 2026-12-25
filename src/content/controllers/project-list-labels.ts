@@ -1,3 +1,4 @@
+/// <reference path="../../sites/current.ts" />
 /// <reference path="./sidebar-labels.ts" />
 
 /**
@@ -5,10 +6,9 @@
  */
 class ProjectListLabelController extends SidebarLabelController {
     protected readonly marker: string = 'project-labels';
-    protected readonly linkSelector: string = 'li[class*="project-item"] a[href*="/c/"]';
 
-    protected findRoot(): Element | null {
-        return document.querySelector('main') || document.body;
+    protected findList() {
+        return sitePage.projectChats();
     }
 
     protected renderBadge(badge: HTMLElement, meta: ThreadMetadata) {

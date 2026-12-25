@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <title>Tagalyst 2</title>
+    <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+    <p id="status" role="status">Checking this page…</p>
+    <ul id="problems"></ul>
+    <section id="report" hidden>
+        <h2>To report a problem</h2>
+        <button id="copy-structure" type="button">Copy page structure</button>
+        <button id="save-page" type="button">Save page without its text</button>
+        <p>Text, names and ids are replaced. Look it over before you pass it on.</p>
+    </section>
+    <p id="done" role="status"></p>
+    <button id="settings" type="button" class="link">Settings</button>
+    <script src="popup.js"></script>
+</body>
+</html>

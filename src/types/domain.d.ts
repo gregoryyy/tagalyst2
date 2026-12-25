@@ -2,7 +2,7 @@ export {};
 
 declare global {
     /**
-     * Basic summary of a message block within the ChatGPT transcript.
+     * Basic summary of a message block within the transcript.
      */
     interface MessageAdapter {
         readonly key: string;

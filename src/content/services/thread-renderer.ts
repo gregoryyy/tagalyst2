@@ -1,3 +1,4 @@
+/// <reference path="../../sites/current.ts" />
 /// <reference path="../utils.ts" />
 /// <reference path="../dom/thread-dom.ts" />
 /// <reference path="../dom/message-adapters.ts" />
@@ -186,7 +187,7 @@ class ThreadRenderService {
     /** Tells the index which part of the thread is in the page. */
     private updateIndex(messages: MountedMessage[]) {
         const scroll = new ScrollSpace(ScrollSpace.findScroller(this.container));
-        const virtual = scroll.el.matches('[data-app-action-timeline-scroll]');
+        const virtual = sitePage.unloadsMessages(scroll.el);
         // Known to unload messages: demand the edge itself. Otherwise allow for headers and padding.
         const slack = virtual ? 200 : window.innerHeight;
         const first = messages[0].adapter.element.getBoundingClientRect();

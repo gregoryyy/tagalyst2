@@ -5,9 +5,7 @@
 /// <reference path="./content/state/focus.ts" />
 /// <reference path="./content/dom/message-adapters.ts" />
 /// <reference path="./content/dom/thread-dom.ts" />
-/// <reference path="./content/dom/chatgpt-adapter.ts" />
 /// <reference path="./content/controllers/keyboard.ts" />
-/// <reference path="./content/services/page-classifier.ts" />
 /// <reference path="./content/services/thread-metadata.ts" />
 /// <reference path="./content/controllers/thread-metadata.ts" />
 /// <reference path="./content/controllers/sidebar-labels.ts" />
@@ -15,25 +13,18 @@
 /// <reference path="./content/services/thread-renderer.ts" />
 /// <reference path="./content/services/transcript.ts" />
 /// <reference path="./content/services/thread-index.ts" />
-/// <reference path="./content/adapters/registry.ts" />
+/// <reference path="./sites/current.ts" />
 /// <reference path="./content/services/dom-watcher.ts" />
+/// <reference path="./content/services/page-health.ts" />
 
 /**
- * Tagalyst 2: ChatGPT DOM Tools — content script (MV3)
+ * Tagalyst 2 — content script (MV3)
  * - Defensive discovery with MutationObserver
  * - Non-destructive overlays (no reparenting site nodes)
  * - Local persistence via chrome.storage
  */
 shadowHostService.boot();
 const storageService = new StorageService();
-const pageClassifier = new PageClassifier();
-let activeThreadAdapter: ThreadAdapter | null = null;
-const adapterRegistry = new ThreadAdapterRegistry();
-adapterRegistry.register({
-    name: 'chatgpt-dom',
-    supports: (loc: Location) => /chatgpt\.com|chat\.openai\.com/i.test(loc.host || ''),
-    create: () => new ChatGptThreadAdapter(),
-});
 
 const messageMetaRegistry = new MessageMetaRegistry();
 
@@ -65,7 +56,7 @@ const threadMetadataService = new ThreadMetadataService(storageService);
 const threadMetadataController = new ThreadMetadataController(threadMetadataService, editorController);
 const sidebarLabelController = new SidebarLabelController(threadMetadataService, configService);
 const projectListLabelController = new ProjectListLabelController(threadMetadataService, configService);
-const threadDom = new ThreadDom(() => activeThreadAdapter);
+const threadDom = new ThreadDom();
 const highlightController = new HighlightController(storageService);
 const threadActions = new ThreadActions(threadDom, messageMetaRegistry, requestRender);
 const transcriptService = new TranscriptService(threadDom);
@@ -130,20 +121,22 @@ class PageController {
         const run = ++this.run;
         const previousId = this.threadId;
         this.unmount();
+        sitePage.reset();
+        pageHealthService.restart();
         await configService.load();
         if (run !== this.run) return;
 
-        const kind = pageClassifier.classify(location.pathname);
+        const kind = sitePage.kind();
         sidebarLabelController.start();
         if (kind === 'project') projectListLabelController.start();
         else projectListLabelController.stop();
-        if (kind !== 'thread' && kind !== 'project-thread') {
+        if (kind !== 'chat') {
             this.threadId = '';
             this.firstMessageId = null;
             return;
         }
 
-        const threadId = deriveThreadId();
+        const threadId = sitePage.chatId()!;
         const container = await this.waitForMessages(run, threadId !== previousId);
         if (!container) return;
         this.mount(container, threadId);
@@ -181,8 +174,13 @@ class PageController {
         requestRender();
     }
 
+    get isMounted() {
+        return !!this.container;
+    }
+
     /** Runs with the URL poll: recovers from the site replacing the transcript or its header. */
     checkHealth() {
+        pageHealthService.check();
         if (!this.container) return;
         if (!this.container.isConnected || threadDom.findTranscriptRoot() !== this.container) {
             this.sync();
@@ -197,7 +195,7 @@ class PageController {
         for (;;) {
             const root = ThreadDom.defaultFindTranscriptRoot();
             const first = ThreadDom.defaultEnumerateMessages(root)[0];
-            const stale = !!staleId && Utils.getMessageId(first || null) === staleId && performance.now() < staleUntil;
+            const stale = !!staleId && sitePage.messageId(first || null) === staleId && performance.now() < staleUntil;
             if (first && !stale) return root;
             await Utils.sleep(this.pollMs);
             if (run !== this.run) return null;
@@ -207,14 +205,13 @@ class PageController {
     private mount(container: HTMLElement, threadId: string) {
         this.container = container;
         this.threadId = threadId;
-        this.threadKey = Utils.getThreadKey();
-        this.firstMessageId = Utils.getMessageId(ThreadDom.defaultEnumerateMessages(container)[0] || null);
-        activeThreadAdapter = adapterRegistry.getAdapterForLocation(location);
+        this.threadKey = sitePage.threadKey();
+        this.firstMessageId = sitePage.messageId(ThreadDom.defaultEnumerateMessages(container)[0] || null);
         threadRenderService.attach({
             container,
             threadId,
             threadKey: this.threadKey,
-            adapter: activeThreadAdapter,
+            adapter: null,
         });
         highlightController.init();
         keyboardController.attach(container);
@@ -236,11 +233,11 @@ class PageController {
         highlightController.resetAll();
         focusController.reset();
         document.querySelectorAll('.ext-search-hit').forEach(el => el.classList.remove('ext-search-hit'));
-        activeThreadAdapter = null;
     }
 
     private ensureMetadataHeader() {
         if (!this.container) return;
+        shadowHostService.setLowPanels(sitePage.hasHeaderActions());
         if (!configService.isMetaToolbarEnabled()) {
             threadMetadataController.remove();
             return;
@@ -255,6 +252,8 @@ class PageController {
     }
 } // PageController
 
+const pageHealthService = new PageHealthService(() => pageController.isMounted);
+pageHealthService.listen();
 const pageController = new PageController();
 const domWatcher = new DomWatcher({
     onChanged: node => DomMessageAdapter.invalidate(node),
@@ -279,7 +278,7 @@ configService.onChange(cfg => {
         projectListLabelController.stop();
     } else {
         sidebarLabelController.start();
-        if (pageClassifier.classify(location.pathname) === 'project') projectListLabelController.start();
+        if (sitePage.kind() === 'project') projectListLabelController.start();
     }
     pageController.applySurfaces();
 });
@@ -300,7 +299,7 @@ if (chrome?.storage?.onChanged) {
         const change = changes[CONTENT_CONFIG_STORAGE_KEY];
         if (change) configService.apply(change.newValue as Partial<TagalystConfig>);
         // Tags, stars, notes and highlights, saved here or in another tab.
-        const threadPrefix = `${Utils.getThreadKey()}:`;
+        const threadPrefix = `${sitePage.threadKey()}:`;
         if (Object.keys(changes).some(key => key.startsWith(threadPrefix))) requestRender();
         if (Object.keys(changes).some(key => key.startsWith(ThreadMetadataService.PREFIX))) refreshLabels();
     });

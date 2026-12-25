@@ -21,7 +21,7 @@ type IndexedMessage = {
 type MountedMessage = { adapter: MessageAdapter; value: MessageValue };
 
 /**
- * All messages of the thread seen so far, in order. ChatGPT unloads messages far from the
+ * All messages of the thread seen so far, in order. Sites unload messages far from the
  * viewport in long chats; numbering, counts, the overview, focus navigation and export work
  * on this list instead of the DOM.
  */

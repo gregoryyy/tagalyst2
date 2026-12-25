@@ -20,6 +20,7 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
     let options: any;
     let page: any;
     let profile: string;
+    let extensionId: string;
     let errors: string[] = [];
 
     const storage = (): Promise<Record<string, any>> =>
@@ -49,7 +50,7 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
         page.on('request', (req: any) => {
             if (!req.url().startsWith('https://chatgpt.com/')) return req.continue();
             if (req.resourceType() !== 'document') return req.respond({ status: 204, body: '' });
-            return req.respond({ status: 200, contentType: 'text/html', body: req.url().includes('layout=2026') ? APP_2026 : APP });
+            return req.respond({ status: 200, contentType: 'text/html', body: req.url().includes('changed') ? APP.replaceAll('data-message-author-role', 'data-by') : req.url().includes('layout=2026') ? APP_2026 : APP });
         });
         await page.goto(`https://chatgpt.com${url}`);
     };
@@ -93,7 +94,7 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
             pipe: true,
             args: ['--no-sandbox'],
         });
-        const id = await browser.installExtension(ROOT);
+        const id = extensionId = await browser.installExtension(ROOT);
         await browser.defaultBrowserContext().overridePermissions('https://chatgpt.com', ['clipboard-read', 'clipboard-write', 'clipboard-sanitized-write']);
         options = await browser.newPage();
         await options.goto(`chrome-extension://${id}/options/options.html`);
@@ -383,6 +384,94 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
             return r.top < innerHeight && r.bottom > 0;
         }), true);
         expect(errors).toEqual([]);
+    });
+
+    /** The icon as it is for the page's tab: badge and tooltip. */
+    const icon = () => options.evaluate(async () => {
+        const { tabs, action } = (globalThis as any).chrome;
+        const tabId = (await tabs.query({ active: true, currentWindow: true }))[0].id;
+        return [await action.getBadgeText({ tabId }), await action.getTitle({ tabId })];
+    });
+    /** The popup in a tab of its own, told that the page's tab is the active one. */
+    const openPopup = async () => {
+        await page.bringToFront();
+        const tabId = await options.evaluate(async () => (await (globalThis as any).chrome.tabs.query({ active: true, currentWindow: true }))[0].id);
+        const popup = await browser.newPage();
+        await popup.evaluateOnNewDocument((id: number) => {
+            const { tabs } = (globalThis as any).chrome;
+            tabs.query = async () => [{ id }];
+            navigator.clipboard.writeText = async text => { (globalThis as any).copied = text; };
+            const create = URL.createObjectURL;
+            URL.createObjectURL = (blob: Blob) => { (globalThis as any).saved = blob; return create(blob); };
+        }, tabId);
+        await popup.goto(`chrome-extension://${extensionId}/options/popup.html`);
+        return popup;
+    };
+
+    it('says on the icon and in the popup when the site has changed, keeps the marks, and recovers', async () => {
+        const mark = { '-c-alpha:a-a1': { starred: true } };
+        await setStorage(mark);
+        await open('/c/alpha?changed');
+        await sleep(3000);
+        expect((await icon())[0]).toBe('');
+        await until(async () => (await icon())[0], '!', 12000);
+        expect((await icon())[1]).toContain('ChatGPT seems to have changed its page');
+        expect(await messagesWithToolbar()).toEqual([]);
+        expect(await storage()).toEqual(expect.objectContaining(mark));
+        const popup = await openPopup();
+        await until(() => popup.$eval('#status', (el: Element) => el.textContent), "ChatGPT: something doesn't work.");
+        expect(await popup.$$eval('#problems .warn', (els: Element[]) => els.length)).toBe(1);
+        await popup.close();
+        await page.bringToFront();
+        await page.evaluate(() => document.querySelectorAll('[data-by]').forEach(el =>
+            el.setAttribute('data-message-author-role', el.getAttribute('data-by')!)));
+        await until(messagesWithToolbar, ALPHA);
+        await until(async () => (await icon())[0], '');
+        expect(errors).toEqual([]);
+    });
+
+    it('copies the structure and saves the page from the popup, both without its text', async () => {
+        await open('/c/alpha');
+        await until(messagesWithToolbar, ALPHA);
+        const words: string[] = await page.evaluate(() => Array.from(document.querySelectorAll('[data-message-id]'))
+            .flatMap(el => (el as HTMLElement).innerText.match(/[a-z]{6,}/gi) || []));
+        expect(words.length).toBeGreaterThan(5);
+        const popup = await openPopup();
+        await until(() => popup.$eval('#status', (el: Element) => el.textContent), 'ChatGPT: everything works.');
+        await popup.click('#copy-structure');
+        await until(() => popup.$eval('#done', (el: Element) => el.textContent), 'Copied. Nothing was sent.');
+        const structure: string = await popup.evaluate(() => (globalThis as any).copied);
+        await popup.click('#save-page');
+        await until(() => popup.$eval('#done', (el: Element) => el.textContent), 'Saved. Nothing was sent.');
+        const saved: string = await popup.evaluate(() => (globalThis as any).saved.text());
+        await popup.close();
+        expect(structure).toContain('data-message-author-role=assistant');
+        const body = saved.slice(saved.indexOf('<body'));
+        expect(body.match(/data-message-author-role="/g)).toHaveLength(ALPHA.length);
+        expect(saved).not.toContain('tagalyst-overlay-host');
+        const bare = body.replace(/<[^>]*>/g, ' ');
+        expect(bare.match(/[a-wyz]/gi)).toBeNull();
+        expect(errors).toEqual([]);
+    });
+
+    it('the console script copies the structure of a page the extension does not know, also under Trusted Types', async () => {
+        // eslint-disable-next-line @typescript-eslint/no-var-requires
+        require('child_process').execFileSync('node', [path.join(ROOT, 'scripts/capture-script.js')]);
+        page = await browser.newPage();
+        await page.setRequestInterception(true);
+        page.on('request', (req: any) => req.respond({
+            status: 200, contentType: 'text/html',
+            headers: { 'content-security-policy': "require-trusted-types-for 'script'; trusted-types none" },
+            body: '<title>Zanzibar - Gemini</title><main><user-query data-turn="user">Zanzibar</user-query></main>',
+        }));
+        await page.goto('https://gemini.google.com/app/1');
+        await page.evaluate(() => {
+            URL.createObjectURL = (blob: Blob) => { (globalThis as any).saved = blob; return '#'; };
+        });
+        await page.evaluate(fs.readFileSync(path.join(ROOT, 'dist/capture-page.js'), 'utf8'));
+        const saved: string = await page.evaluate(() => (globalThis as any).saved.text());
+        expect(saved).toContain('<title>Xxxxxxxx - Gemini</title>');
+        expect(saved).toContain('<user-query data-turn="user">Xxxxxxxx</user-query>');
     });
 
     it('puts the title bar in the page header, never into an answer with a heading', async () => {

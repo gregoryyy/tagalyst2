@@ -9,12 +9,8 @@
 /// <reference path="./controllers/sidebar-labels.ts" />
 /// <reference path="./dom/message-adapters.ts" />
 /// <reference path="./dom/thread-dom.ts" />
-/// <reference path="./dom/chatgpt-adapter.ts" />
 /// <reference path="./services/thread-renderer.ts" />
 /// <reference path="./services/transcript.ts" />
-/// <reference path="./adapters/registry.ts" />
-/// <reference path="./adapters/api-shim.ts" />
-/// <reference path="./adapters/fakes.ts" />
 /// <reference path="./services/dom-watcher.ts" />
 /// <reference path="./services/shadow-host.ts" />
 
@@ -26,7 +22,6 @@
     if (typeof EXT_ATTR !== 'undefined') g.EXT_ATTR = EXT_ATTR;
     if (typeof Utils !== 'undefined') g.Utils = Utils;
     if (typeof ThreadMetadataService !== 'undefined') g.ThreadMetadataService = ThreadMetadataService;
-    if (typeof deriveThreadId !== 'undefined') g.deriveThreadId = deriveThreadId;
     if (typeof RenderScheduler !== 'undefined') g.RenderScheduler = RenderScheduler;
     if (typeof FocusService !== 'undefined') g.FocusService = FocusService;
     if (typeof FocusController !== 'undefined') g.FocusController = FocusController;
@@ -39,13 +34,8 @@
     if (typeof DomMessageAdapter !== 'undefined') g.DomMessageAdapter = DomMessageAdapter;
     if (typeof DomPairAdapter !== 'undefined') g.DomPairAdapter = DomPairAdapter;
     if (typeof ThreadDom !== 'undefined') g.ThreadDom = ThreadDom;
-    if (typeof ChatGptThreadAdapter !== 'undefined') g.ChatGptThreadAdapter = ChatGptThreadAdapter;
     if (typeof ThreadRenderService !== 'undefined') g.ThreadRenderService = ThreadRenderService;
     if (typeof TranscriptService !== 'undefined') g.TranscriptService = TranscriptService;
-    if (typeof ThreadAdapterRegistry !== 'undefined') g.ThreadAdapterRegistry = ThreadAdapterRegistry;
-    if (typeof ApiThreadAdapter !== 'undefined') g.ApiThreadAdapter = ApiThreadAdapter;
     if (typeof DomWatcher !== 'undefined') g.DomWatcher = DomWatcher;
-    if (typeof FakeThreadAdapter !== 'undefined') g.FakeThreadAdapter = FakeThreadAdapter;
-    if (typeof FakeMessageAdapter !== 'undefined') g.FakeMessageAdapter = FakeMessageAdapter;
     if (typeof ShadowHostService !== 'undefined') g.ShadowHostService = ShadowHostService;
 })();

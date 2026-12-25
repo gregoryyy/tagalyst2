@@ -39,6 +39,9 @@
 - `test/fixtures/chatgpt-app.html` imitates the older page structure, `chatgpt-app-2026.html` the one since autumn 2026, with unloading of distant messages. Neither contains captured content.
 - jsdom has no layout, no shadow event retargeting and no CSS highlights. Anything that depends on these is tested here.
 
+## Site tests
+- `test/sites/` checks the page layer: see [SITES.md](SITES.md#tests).
+
 ## Workflow
 Run `npm test` locally; `npm run test:watch` during development.
 Keep tests out of the build by scoping them via Jest config (no impact on `tsc -b`).

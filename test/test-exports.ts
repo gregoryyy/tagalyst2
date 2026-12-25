@@ -4,13 +4,14 @@ require('../src/shared/storage');
 require('../src/content/constants');
 require('../src/content/utils');
 require('../src/content/services/shadow-host');
+require('../src/sites/page-model');
+require('../src/sites/chatgpt');
+require('../src/sites/current');
 require('../src/content/services/thread-index');
 require('../src/content/dom/message-adapters');
 require('../src/content/dom/thread-dom');
-require('../src/content/dom/chatgpt-adapter');
-require('../src/content/adapters/registry');
-require('../src/content/adapters/api-shim');
-require('../src/content/adapters/fakes');
+require('./support/api-shim');
+require('./support/fakes');
 require('../src/content/services/render-scheduler');
 require('../src/content/services/thread-metadata');
 require('../src/content/services/transcript');
@@ -19,6 +20,8 @@ require('../src/content/services/dom-watcher');
 require('../src/content/controllers/thread-metadata');
 require('../src/content/state/focus');
 require('../src/content/markdown');
+require('../src/content/services/page-report');
+require('../src/content/services/page-health');
 require('../src/content/controllers/top-panel');
 require('../src/content/controllers/keyboard');
 require('../src/content/controllers/sidebar-labels');
@@ -41,13 +44,10 @@ export const TAGALYST_CONFIG_STORAGE_KEY = globals.TAGALYST_CONFIG_STORAGE_KEY;
 export const TAGALYST_DEFAULT_CONFIG = globals.TAGALYST_DEFAULT_CONFIG;
 export const tagalystStorage = globals.tagalystStorage;
 export const ThreadMetadataService = globals.ThreadMetadataService;
-export const deriveThreadId = globals.deriveThreadId;
 export const ThreadMetadataController = globals.ThreadMetadataController;
 export const DomMessageAdapter = globals.DomMessageAdapter;
 export const DomPairAdapter = globals.DomPairAdapter;
 export const ThreadDom = globals.ThreadDom;
-export const ChatGptThreadAdapter = globals.ChatGptThreadAdapter;
-export const ThreadAdapterRegistry = globals.ThreadAdapterRegistry;
 export const TranscriptService = globals.TranscriptService;
 export const ApiThreadAdapter = globals.ApiThreadAdapter;
 export const ThreadIndex = globals.ThreadIndex;
@@ -64,9 +64,6 @@ export const {
     normalizeText,
     placeCaretAtEnd,
     mountFloatingEditor,
-    getThreadKey,
-    getMessageId,
-    keyForMessage,
     markExtNode,
     closestExtNode,
     isExtensionNode,
@@ -74,3 +71,7 @@ export const {
 } = globals.Utils || {};
 export const SidebarLabelController = globals.SidebarLabelController;
 export const ProjectListLabelController = globals.ProjectListLabelController;
+export const sitePage = globals.sitePage;
+export const PageModel = globals.PageModel;
+export const siteDefinitions = globals.siteDefinitions;
+export const PageReport = globals.PageReport;

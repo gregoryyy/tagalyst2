@@ -3,12 +3,13 @@
   "version": "0.7.0",
   "private": true,
   "scripts": {
-    "clean": "rm -rf .tsbuild content/content.js content/markdown.js content/content dom",
+    "clean": "rm -rf .tsbuild content/content.js content/content content/sites content/shared content/types options/*.js options/shared options/types",
     "build": "tsc -b",
     "watch": "tsc -b --watch --preserveWatchOutput",
     "test": "jest",
     "test:watch": "jest --watch",
     "test:e2e": "npm run build && jest --runInBand test/e2e",
+    "capture-script": "npm run build && node scripts/capture-script.js",
     "dist": "npm run clean && npm run build && node scripts/build.js"
   },
   "devDependencies": {

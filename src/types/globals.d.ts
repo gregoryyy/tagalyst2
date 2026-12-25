@@ -21,6 +21,10 @@ declare global {
 
     interface ChromeRuntime {
         getURL(path: string): string;
+        onMessage?: {
+            addListener(callback: (message: any, sender: any, respond: (answer: unknown) => void) => void): void;
+        };
+        sendMessage?(message: unknown): Promise<unknown>;
     }
 
     interface Chrome {

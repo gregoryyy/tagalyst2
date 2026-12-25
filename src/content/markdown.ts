@@ -1,3 +1,4 @@
+/// <reference path="../sites/current.ts" />
 interface MarkdownContext {
     insideListItem: boolean;
 }
@@ -7,16 +8,11 @@ class MarkdownSerializer {
         const context: MarkdownContext = {
             insideListItem: false,
         };
-        const content = this.isPlainText(root) ? this.plainText(root) : this.renderChildren(root, context);
+        const content = sitePage.isPreformatted(root) ? this.plainText(root) : this.renderChildren(root, context);
         return this.normalizeOutput(content);
     }
 
     /** Prompts are plain text in which line breaks and indentation matter. */
-    private isPlainText(el: Element) {
-        return el.matches?.('.whitespace-pre-wrap, [data-user-message-bubble="true"]')
-            && !el.querySelector('p, pre, ul, ol, table');
-    }
-
     private plainText(el: Element) {
         return (el.textContent || '').replace(/^\n+|\s+$/g, '');
     }
@@ -40,7 +36,7 @@ class MarkdownSerializer {
         if (katex !== null) return katex;
         const rich = this.tryRenderInlineRich(el);
         if (rich !== null) return rich;
-        if (this.isPlainText(el)) return this.wrapBlock(this.plainText(el), ctx, true);
+        if (sitePage.isPreformatted(el)) return this.wrapBlock(this.plainText(el), ctx, true);
         const tag = el.tagName.toLowerCase();
         switch (tag) {
             case 'p':

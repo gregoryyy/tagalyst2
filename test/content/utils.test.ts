@@ -2,7 +2,7 @@ import { describe, expect, it } from '@jest/globals';
 import {
     hashString,
     normalizeText,
-    keyForMessage,
+    sitePage,
     markExtNode,
     isExtensionNode,
     mutationTouchesExternal,
@@ -22,22 +22,22 @@ describe('Utils', () => {
         expect(normalizeText(input)).toBe('hello world');
     });
 
-    it('keyForMessage uses data-message-id when present', () => {
+    it('messageKey uses data-message-id when present', () => {
         const el = document.createElement('div');
         el.setAttribute('data-message-id', 'mid-123');
-        expect(keyForMessage(el)).toBe('mid-123');
+        expect(sitePage.messageKey(el)).toBe('mid-123');
     });
 
-    it('keyForMessage falls back to text + index hash', () => {
+    it('messageKey falls back to text + index hash', () => {
         const parent = document.createElement('div');
         const a = document.createElement('div');
         a.innerText = 'first';
         const b = document.createElement('div');
         b.innerText = 'second';
         parent.append(a, b);
-        const keyA = keyForMessage(a);
-        const keyA2 = keyForMessage(a);
-        const keyB = keyForMessage(b);
+        const keyA = sitePage.messageKey(a);
+        const keyA2 = sitePage.messageKey(a);
+        const keyB = sitePage.messageKey(b);
         expect(keyA).toBe(keyA2);
         expect(keyA).not.toBe(keyB);
     });

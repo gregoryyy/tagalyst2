@@ -1,3 +1,4 @@
+/// <reference path="../../sites/current.ts" />
 /// <reference path="../state/message-meta.ts" />
 /**
  * Provides DOM mutations for collapsing/expanding message rows.
@@ -100,28 +101,19 @@ class ThreadActions {
         if (!parent) return;
         const toggleNode = (node: Element | null) => {
             if (!node) return;
-            if (this.isAttachmentNode(node)) {
+            if (sitePage.isAttachment(node)) {
                 node.classList.toggle('ext-hidden-attachment', collapsed);
             }
         };
         let next = el.nextElementSibling;
-        while (next && !Utils.isMessage(next)) {
+        while (next && !sitePage.isMessage(next)) {
             toggleNode(next);
             next = next.nextElementSibling;
         }
         let prev = el.previousElementSibling;
-        while (prev && !Utils.isMessage(prev)) {
+        while (prev && !sitePage.isMessage(prev)) {
             toggleNode(prev);
             prev = prev.previousElementSibling;
         }
-    }
-
-    private isAttachmentNode(node: Element) {
-        if (node.querySelector('canvas')) return true;
-        const id = node.id || '';
-        if (id.startsWith('textdoc-message') || id === 'codemirror') return true;
-        if (node.classList?.contains('textdoc-message')) return true;
-        if (node.querySelector('.cm-editor')) return true;
-        return false;
     }
 } // ThreadActions

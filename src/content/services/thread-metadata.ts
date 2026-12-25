@@ -4,7 +4,7 @@
 
 type ThreadMetadata = {
     name?: string;
-    /** ChatGPT's own title when the chat was last open. */
+    /** The site's own title when the chat was last open. */
     title?: string;
     tags?: string[];
     note?: string;
@@ -52,7 +52,7 @@ class ThreadMetadataService {
         return task;
     }
 
-    /** Chats by ChatGPT's title, without titles that several chats have. */
+    /** Chats by the site's title, without titles that several chats have. */
     async byTitle(): Promise<Map<string, ThreadMetadata>> {
         const found = new Map<string, ThreadMetadata | null>();
         Object.entries(await tagalystStorage.readAll()).forEach(([key, meta]) => {
@@ -67,16 +67,5 @@ class ThreadMetadataService {
     }
 }
 
-/**
- * Derives a stable thread identifier from the URL or falls back to Utils.getThreadKey().
- */
-function deriveThreadId(): string {
-    const path = location.pathname || '';
-    const match = path.match(/\/c\/([^/?#]+)/);
-    if (match && match[1]) return match[1];
-    return Utils.getThreadKey();
-}
-
 // Expose for global/script consumers
 (globalThis as any).ThreadMetadataService = ThreadMetadataService;
-(globalThis as any).deriveThreadId = deriveThreadId;

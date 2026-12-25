@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { TextDecoder, TextEncoder } from 'util';
-import { ChatGptThreadAdapter, ThreadDom } from '../test-exports';
+import { DomMessageAdapter, ThreadDom } from '../test-exports';
 
 if (!(global as any).TextEncoder) (global as any).TextEncoder = TextEncoder;
 if (!(global as any).TextDecoder) (global as any).TextDecoder = TextDecoder;
@@ -42,19 +42,17 @@ function loadThreadFixture() {
 }
 
 describe('ChatGPT DOM adapters on a thread page', () => {
-    let adapter: any;
     let threadDom: any;
     let root: HTMLElement;
 
     beforeEach(() => {
         const dom = loadThreadFixture();
         root = (dom.window.document.querySelector('main') as HTMLElement) || dom.window.document.body;
-        adapter = new ChatGptThreadAdapter();
-        threadDom = new ThreadDom(() => adapter);
+        threadDom = new ThreadDom();
     });
 
     it('discovers all messages in order with normalized text', () => {
-        const messages = adapter.getMessages(root);
+        const messages = ThreadDom.defaultEnumerateMessages(root).map((el: HTMLElement) => DomMessageAdapter.for(el));
         expect(messages).toHaveLength(6);
         expect(messages.map((m: any) => m.role)).toEqual([
             'user', 'assistant', 'user', 'assistant', 'user', 'assistant',

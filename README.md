@@ -45,7 +45,7 @@ Note: Tagalyst 1 was not robust in the insane ChatGPT frontend structure. This v
 
 ## Development
 - Install deps: `npm install`.
-- Source of truth lives in `src/content.ts` and `src/options.ts`. The emitted `.js` siblings (`content/content.js`, `options/options.js`) are what MV3 actually loads, so remember to rebuild after edits.
+- Source of truth lives in `src/`. The emitted `.js` siblings (`content/content.js`, `options/options.js`) are what MV3 actually loads, so remember to rebuild after edits.
 - Build once: `npm run build` (runs `tsc -b` to compile both the content + options projects and rewrite the JS artifacts in-place).
 - Live edit loop: `npm run watch` to keep `tsc -b` running, then hit “Reload” on the Chrome extensions page when files update.
 - Ambient Chrome + window globals are declared in `src/types/globals.d.ts`. Update that file if you add new surface APIs so `tsc` stays happy.
@@ -53,7 +53,7 @@ Note: Tagalyst 1 was not robust in the insane ChatGPT frontend structure. This v
 
 ### Internals at a glance
 - The content script is now composed of services/controllers instead of free functions. Key players:
-  - `RenderScheduler` (debounces refresh passes), `ThreadDom` (shared DOM heuristics), and `ChatGptThreadAdapter` (MutationObserver + adapter factory).
+  - `RenderScheduler` (debounces refresh passes), `PageModel` (what the site's page looks like), and `ThreadDom` (pairs).
   - `StorageService` / `ConfigService` (chrome.storage glue), `MessageMetaRegistry` (per-message cache), and the `FocusService` + `FocusController` pair (state machine + UI syncing).
   - `TopPanelController` (Search/Tags panels), `ToolbarController` (per-message + global controls), `ThreadActions` (collapse/expand), `ExportController` (Markdown copy), and `EditorController` (tag/note editors).
 - `ARCH.md` tracks the ongoing refactor and the next structural steps; skim it when touching internals so new code follows the same dependency flow.
@@ -61,8 +61,9 @@ Note: Tagalyst 1 was not robust in the insane ChatGPT frontend structure. This v
 ## Notes
 - Data is stored locally via `chrome.storage.local` keyed by `{threadKey}:{messageKey}`. The thread key holds the chat's id without its project, so marks stay when a chat moves. Keys of versions before 2026 are converted on the first page load; older versions don't find the converted ones, so export the storage in Options first if you may want to go back.
 - Whenever ChatGPT exposes `data-message-id` on a message, that UUID becomes the `{messageKey}` input so the backend (or other tools) can correlate records 1:1. If the attribute is missing we fall back to a hash of the message text + position.
-- ChatGPT marks messages in one of two ways, and both are supported: `data-message-author-role` with `data-message-id`, and since autumn 2026 `data-chatgpt-search-unit-key`. All of these selectors are in `src/content/utils.ts` (`findMessages`, `getMessageId`, `getMessageRole`).
-- The support for the 2026 structure is based on public bug reports of other extensions and has not been checked on the live site. If something doesn't show up, paste `scripts/dom-shape.js` into the DevTools console of an open chat: it copies the structure of the page without its text.
+- ChatGPT marks messages in one of two ways, and both are supported: `data-message-author-role` with `data-message-id`, and since autumn 2026 `data-chatgpt-search-unit-key`. Everything specific to ChatGPT's page is in `src/sites/chatgpt.ts`; see [doc/SITES.md](doc/SITES.md).
+- The support for the 2026 structure is based on public bug reports of other extensions and has not been checked on the live site. If the messages can't be read, the extension's icon shows `!`.
+- Click the icon to see what works on the page. For a report, it copies the page's structure or saves the page with all text replaced by filler. Nothing is sent; look the result over before you pass it on.
 - ChatGPT unloads messages far from the viewport in long chats. Tagalyst remembers the messages it has seen since the chat was opened: they stay on the overview ruler, in tag counts, in star/tag/search navigation and in the Markdown export. Messages that were never loaded are unknown to it. Until the start of the chat has been loaded, prompts have no numbers and the count reads `12+ prompts`.
 - This extension never calls private ChatGPT APIs and avoids reparenting nodes, minimizing breakage.
 - When switching chats the extension tears down and rebuilds its UI automatically, so you can move between projects without stale controls.

@@ -1,14 +1,14 @@
+/// <reference path="../../sites/current.ts" />
 /// <reference path="../services/thread-metadata.ts" />
 /// <reference path="../services/config.ts" />
 /// <reference path="../utils.ts" />
 
 /**
- * Injects badges (star/tags/note/size) into ChatGPT sidebar conversation links.
- * Also the base for other thread lists: subclasses say where links are and how a badge looks.
+ * Injects badges (star/tags/note/size) into the site's chat list.
+ * Also the base for other chat lists: subclasses say which list and how a badge looks.
  */
 class SidebarLabelController {
     protected readonly marker: string = 'labels';
-    protected readonly linkSelector: string = 'a[href*="/c/"]';
     private root: Element | null = null;
     private observer: MutationObserver | null = null;
     private active = false;
@@ -23,7 +23,7 @@ class SidebarLabelController {
             this.stop();
             return;
         }
-        const root = this.findRoot();
+        const root = this.findList()?.root || null;
         if (root && root === this.root) {
             this.refresh();
             return;
@@ -52,7 +52,7 @@ class SidebarLabelController {
 
     /** Call regularly: attaches once the list is there, and again when the site has replaced it. */
     checkHealth() {
-        if (this.active && (!this.root?.isConnected || this.findRoot() !== this.root)) this.start();
+        if (this.active && (!this.root?.isConnected || this.findList()?.root !== this.root)) this.start();
     }
 
     /** Redraws badges from storage; does nothing while stopped. */
@@ -60,18 +60,11 @@ class SidebarLabelController {
         if (this.root) this.renderAll(this.root);
     }
 
-    protected findRoot(): Element | null {
-        // The page has several navs; the history is the one with chats in it.
-        const linked = document.querySelector(`nav ${this.linkSelector}`)?.closest('nav');
-        if (linked) return linked;
-        // Reported since autumn 2026: chats that are not links. Take the list with the most text.
-        const size = (el: Element) => el.textContent?.length || 0;
-        return Array.from(document.querySelectorAll('nav, aside'))
-            .filter(el => !el.closest('main') && size(el))
-            .sort((a, b) => size(b) - size(a))[0] || null;
+    protected findList(): ChatList | null {
+        return sitePage.chatList();
     }
 
-    /** Without links, a chat is known by its title; ambiguous titles get no badge. */
+    /** If rows don't say which chat they are, go by the title; ambiguous titles get no badge. */
     private async renderByTitle(root: Element) {
         const epoch = this.epoch;
         const chats = await this.metadata.byTitle();
@@ -113,16 +106,15 @@ class SidebarLabelController {
     private readonly refreshSoon = Utils.debounce(() => this.refresh(), 150);
 
     private async renderAll(root: Element) {
-        const links = Array.from(root.querySelectorAll<HTMLAnchorElement>(this.linkSelector));
-        if (!links.length && this.marker === 'labels') return this.renderByTitle(root);
-        await Promise.all(links.map(link => this.renderItem(link)));
+        const list = this.findList();
+        if (!list) return;
+        if (!list.rows) return this.renderByTitle(root);
+        await Promise.all(list.rows.map(row => this.renderItem(row)));
     }
 
-    private async renderItem(link: HTMLAnchorElement) {
+    private async renderItem({ el: link, chatId }: ChatRow) {
         const epoch = this.epoch;
-        const threadId = (link.getAttribute('href') || '').match(/\/c\/([^/?#]+)/)?.[1];
-        if (!threadId) return;
-        const meta = await this.metadata.read(threadId);
+        const meta = await this.metadata.read(chatId);
         if (epoch === this.epoch) this.putBadge(link, meta);
     }
 

@@ -1,3 +1,4 @@
+/// <reference path="../../sites/current.ts" />
 /// <reference path="../utils.ts" />
 /// <reference path="../constants.ts" />
 /// <reference path="../../types/domain.d.ts" />
@@ -8,7 +9,7 @@
  * Provides DOM traversal helpers abstracted behind the ThreadAdapter interface.
  */
 class ThreadDom {
-    constructor(private readonly adapterProvider: () => ThreadAdapter | null) { }
+    constructor(private readonly adapterProvider: () => ThreadAdapter | null = () => null) { }
 
     /**
      * Locates the main scrollable transcript container.
@@ -75,17 +76,17 @@ class ThreadDom {
     }
 
     /**
-     * The scroll container around the messages, or `main` while there are none (or no scroller).
+     * The scroll container around the messages, or the page's main part while there are none (or no scroller).
      * Must contain every message: ownership checks, observers, and the ruler depend on it.
      */
     static defaultFindTranscriptRoot(): HTMLElement {
-        const main = document.querySelector<HTMLElement>('main');
-        const message = (main && Utils.findMessages(main)[0]) || Utils.findMessages(document)[0];
-        return ScrollSpace.findScroller(message?.parentElement || null) || main || document.body;
+        const content = sitePage.contentRoot();
+        const message = sitePage.findMessages(content)[0] || sitePage.findMessages(document)[0];
+        return ScrollSpace.findScroller(message?.parentElement || null) || content;
     }
 
     static defaultEnumerateMessages(root: HTMLElement): HTMLElement[] {
-        return Utils.findMessages(root);
+        return sitePage.findMessages(root);
     }
 
     static defaultGetPairs(root: HTMLElement): TagalystPair[] {
@@ -116,8 +117,8 @@ class ThreadDom {
             query: queryEl,
             response: responseEl,
             responses: pair.responses.map(message => message.element),
-            queryId: queryEl ? Utils.getMessageId(queryEl) : null,
-            responseId: responseEl ? Utils.getMessageId(responseEl) : null,
+            queryId: queryEl ? sitePage.messageId(queryEl) : null,
+            responseId: responseEl ? sitePage.messageId(responseEl) : null,
         };
     }
 

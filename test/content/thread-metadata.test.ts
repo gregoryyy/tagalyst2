@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach } from '@jest/globals';
-import { ThreadMetadataService, deriveThreadId } from '../test-exports';
+import { ThreadMetadataService, sitePage } from '../test-exports';
 
 class StubStorage {
     public written: Record<string, any> = {};
@@ -57,7 +57,7 @@ describe('ThreadMetadataService', () => {
     });
 });
 
-describe('deriveThreadId', () => {
+describe('chat id', () => {
     const originalPath = Object.getOwnPropertyDescriptor(window, 'location');
 
     const setPathname = (pathname: string) => {
@@ -74,14 +74,11 @@ describe('deriveThreadId', () => {
 
     it('extracts id from /c/ path', () => {
         setPathname('/g/project/c/12345');
-        expect(deriveThreadId()).toBe('12345');
+        expect(sitePage.chatId()).toBe('12345');
     });
 
-    it('falls back to Utils.getThreadKey when no match', () => {
+    it('is null outside of a chat', () => {
         setPathname('/project/overview');
-        (global as any).Utils = {
-            getThreadKey: () => 'fallback-id',
-        };
-        expect(deriveThreadId()).toBe('fallback-id');
+        expect(sitePage.chatId()).toBeNull();
     });
 });

@@ -1,3 +1,4 @@
+/// <reference path="../../sites/current.ts" />
 /// <reference path="../services/thread-metadata.ts" />
 /// <reference path="../controllers/editor.ts" />
 /// <reference path="../services/shadow-host.ts" />
@@ -92,7 +93,7 @@ class ThreadMetadataController {
     }
 
     /**
-     * Puts the bar beside the model selector, or over the transcript while there is none. Call
+     * Puts the bar beside the site's header button, or over the transcript while there is none. Call
      * regularly: the site's header can appear after the thread and be replaced at any time.
      */
     place(container: HTMLElement) {
@@ -103,7 +104,7 @@ class ThreadMetadataController {
             this.renderedTitle = document.title;
             this.service.read(threadId).then(meta => this.render(threadId, meta));
         }
-        const button = ThreadMetadataController.findModelButton();
+        const button = sitePage.headerAnchor();
         if (button?.parentElement) {
             if (button.nextElementSibling === header) {
                 this.keepClearOfPanels();
@@ -141,21 +142,10 @@ class ThreadMetadataController {
         if (header.style.maxWidth !== maxWidth) header.style.maxWidth = maxWidth;
     }
 
-    private static findModelButton() {
-        const names = ['[data-testid*="model-switcher"]', '[aria-label*="model" i]', '[aria-label*="mode" i]', '[data-testid*="mode" i]'];
-        for (const name of names) {
-            const button = Array.from(document.querySelectorAll<HTMLElement>(`header button${name}`))
-                .find(el => !Utils.closestMessage(el) && !el.closest('nav, aside') && !Utils.isExtensionNode(el));
-            if (button) return button;
-        }
-        return null;
-    }
-
     async render(threadId: string, meta: ThreadMetadata, complete = this.complete) {
         this.complete = complete;
         if (!this.headerEl || this.currentThreadId !== threadId) return;
-        const pageInfo = this.readPageInfo(threadId);
-        const linkTitle = pageInfo.threadTitle;
+        const { chat: linkTitle, project: projectTitle } = sitePage.listedTitles(threadId);
         const pageTitle = linkTitle || this.readDocumentTitle(threadId);
         if (pageTitle && meta.title !== pageTitle) {
             meta = await this.service.update(threadId, stored => { stored.title = pageTitle; });
@@ -174,8 +164,8 @@ class ThreadMetadataController {
             if (this.nameEl) this.nameEl.textContent = meta.name || resolvedName;
         }
         if (this.projectEl) {
-            if (pageInfo.projectTitle) {
-                this.projectEl.textContent = pageInfo.projectTitle;
+            if (projectTitle) {
+                this.projectEl.textContent = projectTitle;
                 this.projectEl.style.display = 'inline';
             } else {
                 this.projectEl.style.display = 'none';
@@ -204,7 +194,7 @@ class ThreadMetadataController {
             const count = typeof meta.length === 'number' ? meta.length : 0;
             if (complete) this.lengthEl.textContent = `${count} prompt${count === 1 ? '' : 's'}`;
             else this.lengthEl.textContent = `${count}+ prompts`;
-            this.lengthEl.title = complete ? '' : 'ChatGPT has not loaded the start of this chat. Scroll up to count all prompts.';
+            this.lengthEl.title = complete ? '' : `${sitePage.site.label} has not loaded the start of this chat. Scroll up to count all prompts.`;
         }
         if (this.charsEl) {
             const chars = typeof meta.chars === 'number' ? meta.chars : null;
@@ -222,7 +212,7 @@ class ThreadMetadataController {
         if (this.titleMarkerEl) {
             const changed = !!meta.name && !!pageTitle && !this.titlesEquivalent(meta.name, pageTitle);
             this.titleMarkerEl.style.display = changed ? 'inline-flex' : 'none';
-            this.titleMarkerEl.textContent = changed ? `Title changed (ChatGPT: ${pageTitle || '—'})` : '';
+            this.titleMarkerEl.textContent = changed ? `Title changed (${sitePage.site.label}: ${pageTitle || '—'})` : '';
         }
         if (this.starButton) {
             const starred = !!meta.starred;
@@ -319,50 +309,11 @@ class ThreadMetadataController {
 
     /** The tab's title, for when the chat list has no links. Right after a change of chat it is still the old one. */
     private readDocumentTitle(threadId: string): string | null {
-        const title = document.title.replace(/^ChatGPT\s*[-–|]\s*|\s*[-–|]\s*ChatGPT$/g, '').trim();
-        if (!title || title === 'ChatGPT') return null;
+        const title = sitePage.tabTitle();
+        if (!title) return null;
         if (this.titleOwner.title === title && this.titleOwner.threadId !== threadId) return null;
         this.titleOwner = { title, threadId };
         return title;
-    }
-
-    private readPageInfo(threadId: string): { threadTitle: string | null; projectTitle: string | null } {
-        const path = location.pathname || '';
-        const inProject = path.includes('/g/');
-        const projectIdMatch = path.match(/\/g\/([^/]+)/);
-        const projectId = projectIdMatch ? projectIdMatch[1] : null;
-        let threadTitle: string | null = null;
-        let projectTitle: string | null = null;
-
-        if (threadId) {
-            const navMatch = document.querySelector<HTMLElement>(`nav a[href*="/c/${threadId}"]`);
-            const navText = this.extractNavTitle(navMatch);
-            if (navText) {
-                if (inProject && navText.includes('•')) {
-                    const parts = navText.split('•').map(p => p.trim()).filter(Boolean);
-                    if (parts.length >= 2) {
-                        projectTitle = parts[0];
-                        threadTitle = parts.slice(1).join(' • ');
-                    } else {
-                        threadTitle = navText;
-                    }
-                } else {
-                    threadTitle = navText;
-                }
-            }
-        }
-
-        if (inProject && !projectTitle) {
-            const selector = projectId
-                ? `nav a[href*="/g/${projectId}"]`
-                : 'nav a[href*="/g/"]';
-            const projectLink = document.querySelector<HTMLElement>(selector) ||
-                document.querySelector<HTMLElement>('nav a[href*="/project"]');
-            const text = this.extractNavTitle(projectLink);
-            if (text) projectTitle = text;
-        }
-
-        return { threadTitle, projectTitle };
     }
 
     private titlesEquivalent(a: string, b: string): boolean {
@@ -376,14 +327,6 @@ class ThreadMetadataController {
             if (A.startsWith(prefix)) return true;
         }
         return false;
-    }
-
-    private extractNavTitle(node: HTMLElement | null): string | null {
-        if (!node) return null;
-        const clone = node.cloneNode(true) as HTMLElement;
-        clone.querySelectorAll('[data-ext]').forEach(el => el.remove());
-        const text = clone.textContent?.trim() || '';
-        return text || null;
     }
 
     private formatLength(length: number) {
