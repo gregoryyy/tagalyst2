@@ -5,7 +5,7 @@ import path from 'path';
 const ROOT = path.resolve(__dirname, '../..');
 const ALLOWED = [
     'src/sites/',
-    'src/shared/storage.ts', // converts keys of old versions
+    'src/shared/records.ts', // converts keys of old versions, all of them ChatGPT's
     'src/content/services/page-report.ts', // its word list
 ];
 const SITE_KNOWLEDGE = /chat-?gpt|openai|claude|gemini|data-(message|turn|testid|user-message|markdown-text|app-action)|model-switcher|prompt-textarea|textdoc|\/c\/|\/g\/|\bnav\b[ ,'"`]|querySelector\w*(<[^>]*>)?\(['"`](nav|main|header|article|aside)\b/i;

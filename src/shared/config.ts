@@ -14,6 +14,11 @@ const TAGALYST_DEFAULT_CONFIG = {
     metaToolbarEnabled: true,
     sidebarLabelsEnabled: true,
     navToolbarEnabled: true,
+    /** Keep the text of the chats that are opened, to search them. */
+    keepTexts: true,
+    /** How texts are cut into snippets: a name in `snippetStrategies`, and its size. */
+    snippetStrategy: 'chars',
+    snippetSize: 300,
 };
 
 type TagalystConfig = typeof TAGALYST_DEFAULT_CONFIG;

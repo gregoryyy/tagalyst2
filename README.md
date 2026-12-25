@@ -22,7 +22,7 @@ Tagalyst keeps one “focus” set at a time, which drives navigation, collapse/
 - **Stars (`☆`/`★`)** – default. Click the toolbar button on any message to bookmark it; navigation arrows (`★↑/★↓`), Collapse `☆`, Expand `★`, and the `★` MD Copy button operate on the starred subset.
 - **Tags (`○`/`●`)** – click any tag in the top-right list (multi-select is supported). The toolbar glyph switches to circles and fills whenever a message carries **any** of the selected tags. The per-message focus button is read-only in this mode because membership is derived from tags; navigation/export/collapse now operate on the highlighted tag matches. Disable tag filtering via the extension Options page if you want to hide the panel entirely.
 - **Search (`□`/`■`)** – typing in the Search panel swaps the glyph to squares and highlights every prompt/response that contains the query (case-insensitive substring). Controls again operate on the live search results, and clearing the search field returns to tags (if any) or stars.
-- **Extension Options** – open `chrome://extensions`, click **Tagalyst 2 → Details → Extension options**, and use the **Enable** column in the Features table to turn the Search, Tag, and Overview surfaces on/off (each surface also has an “Expands” toggle that controls its hover widening behavior). Disabling a pane hides it and clears its state. The same page also shows current storage usage plus Import/Export controls and a “Delete” button if you need a full reset.
+- **Extension Options** – open `chrome://extensions`, click **Tagalyst 2 → Details → Extension options**, and use the **Enable** column in the Features table to turn the Search, Tag, and Overview surfaces on/off (each surface also has an “Expands” toggle that controls its hover widening behavior). Disabling a pane hides it and clears its state. The same page also shows current storage usage plus Import/Export controls (an import can add to your data or replace it) and a “Delete” button if you need a full reset.
 
 The UI always reflects the active mode: the same glyph appears on the navigation buttons, Collapse/Expand focus controls, and the focus-only MD Copy action so it is clear which subset will move/export. Clear the search field and/or deselect tags to fall back to the base starred workflow.
 
@@ -54,13 +54,14 @@ Note: Tagalyst 1 was not robust in the insane ChatGPT frontend structure. This v
 ### Internals at a glance
 - The content script is now composed of services/controllers instead of free functions. Key players:
   - `RenderScheduler` (debounces refresh passes), `PageModel` (what the site's page looks like), and `ThreadDom` (pairs).
-  - `StorageService` / `ConfigService` (chrome.storage glue), `MessageMetaRegistry` (per-message cache), and the `FocusService` + `FocusController` pair (state machine + UI syncing).
+  - `StorageService` / `ConfigService` (reads storage; the service worker in `src/worker/` writes it), `MessageMetaRegistry` (per-message cache), and the `FocusService` + `FocusController` pair (state machine + UI syncing).
   - `TopPanelController` (Search/Tags panels), `ToolbarController` (per-message + global controls), `ThreadActions` (collapse/expand), `ExportController` (Markdown copy), and `EditorController` (tag/note editors).
 - `ARCH.md` tracks the ongoing refactor and the next structural steps; skim it when touching internals so new code follows the same dependency flow.
 
 ## Notes
-- Data is stored locally via `chrome.storage.local` keyed by `{threadKey}:{messageKey}`. The thread key holds the chat's id without its project, so marks stay when a chat moves. Keys of versions before 2026 are converted on the first page load; older versions don't find the converted ones, so export the storage in Options first if you may want to go back.
-- Whenever ChatGPT exposes `data-message-id` on a message, that UUID becomes the `{messageKey}` input so the backend (or other tools) can correlate records 1:1. If the attribute is missing we fall back to a hash of the message text + position.
+- All data stays on your computer: tags, notes, stars and highlights in `chrome.storage.local`, and the text of the chats you open in a database of the extension, for the planned search over all chats. Options can turn the texts off and delete them. See [doc/STORAGE.md](doc/STORAGE.md).
+- Marks of older versions are converted on the first start. The old data stays for one version, so you can go back; what you change after the update is not visible in the older version.
+- Whenever ChatGPT exposes `data-message-id` on a message, that id names the message in storage. If it is missing we fall back to a hash of the message text + position.
 - ChatGPT marks messages in one of two ways, and both are supported: `data-message-author-role` with `data-message-id`, and since autumn 2026 `data-chatgpt-search-unit-key`. Everything specific to ChatGPT's page is in `src/sites/chatgpt.ts`; see [doc/SITES.md](doc/SITES.md).
 - The support for the 2026 structure is based on public bug reports of other extensions and has not been checked on the live site. If the messages can't be read, the extension's icon shows `!`.
 - Click the icon to see what works on the page. For a report, it copies the page's structure or saves the page with all text replaced by filler. Nothing is sent; look the result over before you pass it on.

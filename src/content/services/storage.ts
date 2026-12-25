@@ -1,47 +1,154 @@
 /// <reference path="../../shared/storage.ts" />
+/// <reference path="../../shared/records.ts" />
+/// <reference path="../../sites/current.ts" />
+/// <reference path="../utils.ts" />
+/// <reference path="../../types/domain.d.ts" />
+/// <reference path="../../types/globals.d.ts" />
+/// <reference path="./thread-index.ts" />
 
-type MessageValue = Record<string, any>;
+type MessageValue = MarkValue;
 
 /**
- * Thin wrapper around chrome.storage APIs for per-message persistence.
+ * Reads chats from storage and sends changes to the service worker, which is the only writer.
  */
 class StorageService {
-    /**
-     * Reads a set of message keys from local storage.
-     */
-    async read(keys: string[]): Promise<Record<string, MessageValue>> {
-        if (!Array.isArray(keys) || !keys.length) return {};
-        return tagalystStorage.read(keys);
+    /** What a value was when it was read, to tell later what the user has changed in it. */
+    private readonly snapshots = new WeakMap<MessageValue, MessageValue>();
+
+    constructor(private readonly toMarkdown: (adapter: MessageAdapter) => string = adapter => adapter.getText()) { }
+
+    /** Waits until records of older versions are converted. */
+    async ready(): Promise<void> {
+        await this.send({ type: 'storage.ready' });
     }
 
-    /**
-     * Writes the provided record to chrome.storage.
-     */
-    async write(record: Record<string, MessageValue>): Promise<void> {
-        await tagalystStorage.write(record);
+    async readConfig(): Promise<Partial<TagalystConfig> | undefined> {
+        return (await tagalystStorage.read([TAGALYST_CONFIG_STORAGE_KEY]))[TAGALYST_CONFIG_STORAGE_KEY];
     }
 
-    /**
-     * Derives the storage key for a specific message.
-     */
-    keyForMessage(threadKey: string, adapter: MessageAdapter): string {
-        return adapter.storageKey(threadKey);
+    async writeConfig(config: TagalystConfig): Promise<void> {
+        await tagalystStorage.write({ [TAGALYST_CONFIG_STORAGE_KEY]: config });
     }
 
-    /**
-     * Reads a single message entry identified by thread/message keys.
-     */
+    async readChat(threadKey: string): Promise<ChatRecord | null> {
+        return (await tagalystStorage.read([threadKey]))[threadKey] || null;
+    }
+
+    /** What the user attached to a message; empty if nothing. */
     async readMessage(threadKey: string, adapter: MessageAdapter): Promise<MessageValue> {
-        const key = this.keyForMessage(threadKey, adapter);
-        const record = await this.read([key]);
-        return record[key] || {};
+        return this.valueOf(await this.readChat(threadKey), adapter);
+    }
+
+    valueOf(chat: ChatRecord | null, adapter: MessageAdapter): MessageValue {
+        const { starred, tags, note, highlights } = Records.findMark(chat, adapter.key)?.[1] || {};
+        const copy = () => JSON.parse(JSON.stringify({ starred, tags, note, highlights })) as MessageValue;
+        const value = copy();
+        this.snapshots.set(value, copy());
+        return value;
     }
 
     /**
-     * Persists a single message entry identified by thread/message keys.
+     * Saves what differs between `value` and what it was when `readMessage` returned it, so that
+     * changes made elsewhere in the meantime stay.
      */
-    async writeMessage(threadKey: string, adapter: MessageAdapter, value: MessageValue): Promise<void> {
-        const key = this.keyForMessage(threadKey, adapter);
-        await this.write({ [key]: value });
+    async writeMessage(threadKey: string, adapter: MessageAdapter, value: MessageValue, before = this.snapshots.get(value) || {}) {
+        const change = Records.diff(before, value, Records.MARK_FIELDS);
+        if (!change) return;
+        await this.sendByUser({ type: 'mark.update', chat: this.chatRef(threadKey), message: this.describe(adapter), change });
+        this.snapshots.set(value, JSON.parse(JSON.stringify(value)));
+    }
+
+    async updateChat(threadKey: string, change: ValueChange): Promise<ChatRecord> {
+        const command = { type: 'chat.update', chat: this.chatRef(threadKey), change };
+        return (Records.isByUser(change) ? this.sendByUser(command) : this.send(command)) as Promise<ChatRecord>;
+    }
+
+    async saveTexts(threadKey: string, messages: MessageFacts[]) {
+        await this.send({ type: 'chat.texts', chat: this.chatRef(threadKey), messages });
+    }
+
+    /**
+     * Finds marks whose message has another name than when it was marked. Only call when the whole
+     * chat is known: otherwise the marked message may just not be loaded.
+     */
+    async relocate(threadKey: string, chat: ChatRecord | null, items: IndexedMessage[]) {
+        const present = new Set(items.map(item => item.key));
+        const lost = Object.entries(chat?.marks || {}).filter(([, mark]) => !mark.keys.some(key => present.has(key)));
+        if (!lost.length) return;
+        const free = items.map((item, ordinal) => ({ item, ordinal })).filter(({ item }) => !Records.findMark(chat, item.key));
+        for (const [id, mark] of lost) {
+            const at = StorageService.matchText(mark, free);
+            if (at < 0) continue;
+            const [{ item }] = free.splice(at, 1);
+            await this.send({ type: 'mark.locate', chat: this.chatRef(threadKey), mark: id, key: item.key });
+        }
+    }
+
+    /** Index of the message that must be the marked one, or -1. Similar is not enough. */
+    private static matchText(mark: Mark, messages: { item: IndexedMessage; ordinal: number }[]) {
+        const sameRole = messages.map((message, i) => ({ ...message, i, text: message.item.adapter.getText() }))
+            .filter(({ item }) => item.role === mark.role);
+        const equal = sameRole.filter(({ text, ordinal }) => !!mark.hash && Utils.hashString(text) === mark.hash
+            // "Yes" is often said twice; only its place tells which one it was.
+            && (ordinal === mark.ordinal || text.length >= 40));
+        if (equal.length) {
+            const distance = ({ ordinal }: { ordinal: number }) => Math.abs(ordinal - (mark.ordinal ?? ordinal));
+            equal.sort((a, b) => distance(a) - distance(b));
+            return equal.length === 1 || distance(equal[0]) < distance(equal[1]) ? equal[0].i : -1;
+        }
+        // An answer that was marked while it was still being written.
+        if (mark.role !== 'assistant' || (mark.prefix?.length || 0) < 40) return -1;
+        const grown = sameRole.filter(({ text }) => text.startsWith(mark.prefix!));
+        return grown.length === 1 ? grown[0].i : -1;
+    }
+
+    describe(adapter: MessageAdapter, place: { ordinal?: number; prev?: string | null; text?: string } = {}): MessageFacts {
+        const plain = adapter.getText();
+        return {
+            key: adapter.key,
+            lasting: sitePage.hasLastingId(adapter.element, adapter.key),
+            role: adapter.role,
+            hash: Utils.hashString(plain),
+            prefix: plain.slice(0, 120),
+            text: this.toMarkdown(adapter),
+            ...place,
+        };
+    }
+
+    private chatRef(threadKey: string) {
+        const chatId = threadKey.slice(sitePage.threadKey('').length);
+        const project = sitePage.chatId() === chatId ? sitePage.projectId() : null;
+        return { chatId, path: sitePage.site.chatPath(chatId), projectId: project || undefined };
+    }
+
+    /** The user did this and expects it to last: say so if it didn't. */
+    private async sendByUser(command: object) {
+        try {
+            return await this.send(command);
+        } catch (err) {
+            Utils.notify(/context invalidated/i.test(String(err))
+                ? 'Not saved: Tagalyst was updated. Reload this page and try again.'
+                : `Not saved: ${(err as Error)?.message || err}`);
+            throw err;
+        }
+    }
+
+    private async send(command: object): Promise<unknown> {
+        for (let attempt = 0; ; attempt++) {
+            let answer: any;
+            try {
+                answer = await chrome.runtime!.sendMessage!(command);
+                if (!answer) throw new Error('the extension did not answer');
+            } catch (err) {
+                // The browser may stop the worker at any time. Commands can be repeated without harm.
+                if (attempt >= 2 || /context invalidated/i.test(String(err))) throw err;
+                await Utils.sleep(200 * (attempt + 1));
+                continue;
+            }
+            if (!answer.ok) throw new Error(answer.error);
+            return answer.value;
+        }
     }
 } // StorageService
+
+(globalThis as any).StorageService = StorageService;

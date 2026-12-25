@@ -147,8 +147,11 @@ class ThreadMetadataController {
         if (!this.headerEl || this.currentThreadId !== threadId) return;
         const { chat: linkTitle, project: projectTitle } = sitePage.listedTitles(threadId);
         const pageTitle = linkTitle || this.readDocumentTitle(threadId);
-        if (pageTitle && meta.title !== pageTitle) {
-            meta = await this.service.update(threadId, stored => { stored.title = pageTitle; });
+        if ((pageTitle && meta.title !== pageTitle) || (projectTitle && meta.project !== projectTitle)) {
+            meta = await this.service.update(threadId, stored => {
+                if (pageTitle) stored.title = pageTitle;
+                if (projectTitle) stored.project = projectTitle;
+            });
             if (!this.headerEl || this.currentThreadId !== threadId) return;
         }
         const resolvedName = meta.name || pageTitle || 'Untitled thread';

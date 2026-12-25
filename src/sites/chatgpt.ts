@@ -1,4 +1,5 @@
 /// <reference path="./page-model.ts" />
+/// <reference path="./hosts.ts" />
 
 siteDefinitions.push((() => {
     const CHAT_LINK = 'a[href*="/c/"]';
@@ -11,7 +12,7 @@ siteDefinitions.push((() => {
     return {
         site: 'chatgpt',
         label: 'ChatGPT',
-        hosts: ['chatgpt.com', 'chat.openai.com'],
+        hosts: SITE_HOSTS.chatgpt,
 
         chatId,
         chatPath: id => `/c/${id}`,

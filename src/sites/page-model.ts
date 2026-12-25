@@ -90,10 +90,13 @@ class PageModel {
         return this.site.chatId(location.pathname || '');
     }
 
-    /** Thread part of the storage keys. A chat keeps its key when it moves between projects. */
-    threadKey(): string {
-        const id = this.chatId();
-        return (id ? this.site.chatPath(id) : location.pathname).replace(/\W+/g, '-');
+    /** Key of the chat's record in storage. A chat keeps it when it moves between projects. */
+    threadKey(chatId = this.chatId() || ''): string {
+        return `chat:${this.site.site}:${chatId}`;
+    }
+
+    projectId(): string | null {
+        return this.site.projectId(location.pathname || '');
     }
 
     /** The part of the page with the messages, without lists and menus around it. */
@@ -176,6 +179,11 @@ class PageModel {
             ? this.messageRole(el)
             : Array.prototype.indexOf.call(el.parentElement?.children || [], el);
         return Utils.hashString(`${text}|${place}`);
+    }
+
+    /** Whether `key` is the site's own id. An unloaded message only has the key left. */
+    hasLastingId(el: Element, key: string) {
+        return el.isConnected ? this.messageId(el) === key : !/^[0-9a-f]{8}$/.test(key);
     }
 
     /** Text parts of a message (or a copy of one), outermost only. Empty if none is recognised. */

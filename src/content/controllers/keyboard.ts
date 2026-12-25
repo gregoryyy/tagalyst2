@@ -1,3 +1,4 @@
+/// <reference path="../../sites/current.ts" />
 /// <reference path="../services/config.ts" />
 /// <reference path="../services/storage.ts" />
 /// <reference path="../dom/thread-dom.ts" />
@@ -110,9 +111,12 @@ class KeyboardController {
         const meta = registry.get(el);
         const key = meta?.key;
         if (!key) return;
-        const value = { ...(meta?.value || {}) };
-        value.starred = !value.starred;
-        this.deps.storageService.write({ [key]: value });
+        const before = meta?.value || {};
+        const value = { ...before, starred: !before.starred };
+        const adapter = registry.resolveAdapter(el);
+        // Shown at once; taken back if it could not be saved.
+        this.deps.storageService.writeMessage(sitePage.threadKey(), adapter, value, before)
+            .catch(() => { registry.update(el, { value: before }); this.deps.requestRender(); });
         registry.update(el, { value });
         this.deps.focusController.refreshButtons();
         this.deps.requestRender();

@@ -14,8 +14,7 @@ class ConfigService {
      */
     async load(): Promise<typeof contentDefaultConfig> {
         if (this.loaded) return config;
-        const store = await this.storage.read([CONTENT_CONFIG_STORAGE_KEY]);
-        this.apply(store[CONTENT_CONFIG_STORAGE_KEY]);
+        this.apply(await this.storage.readConfig());
         this.loaded = true;
         return config;
     }
@@ -36,7 +35,7 @@ class ConfigService {
      */
     async update(partial: Partial<typeof contentDefaultConfig>) {
         const next = { ...config, ...partial };
-        await this.storage.write({ [CONTENT_CONFIG_STORAGE_KEY]: next });
+        await this.storage.writeConfig(next);
         this.apply(next);
     }
 
@@ -109,6 +108,11 @@ class ConfigService {
      */
     isSidebarLabelsEnabled() {
         return config.sidebarLabelsEnabled !== false;
+    }
+
+    /** Returns true when the text of opened chats is saved for the library. */
+    keepsTexts() {
+        return config.keepTexts !== false;
     }
 
     /**

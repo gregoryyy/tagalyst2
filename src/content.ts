@@ -24,7 +24,7 @@
  * - Local persistence via chrome.storage
  */
 shadowHostService.boot();
-const storageService = new StorageService();
+const storageService = new StorageService(adapter => exportController.messageMarkdown(adapter));
 
 const messageMetaRegistry = new MessageMetaRegistry();
 
@@ -99,6 +99,7 @@ const threadRenderService = new ThreadRenderService(
     threadMetadataService,
     threadMetadataController,
     threadIndex,
+    new ChatTextService(storageService, threadIndex),
 );
 threadRenderServiceRef = threadRenderService;
 
@@ -299,15 +300,18 @@ if (chrome?.storage?.onChanged) {
         const change = changes[CONTENT_CONFIG_STORAGE_KEY];
         if (change) configService.apply(change.newValue as Partial<TagalystConfig>);
         // Tags, stars, notes and highlights, saved here or in another tab.
-        const threadPrefix = `${sitePage.threadKey()}:`;
-        if (Object.keys(changes).some(key => key.startsWith(threadPrefix))) requestRender();
-        if (Object.keys(changes).some(key => key.startsWith(ThreadMetadataService.PREFIX))) refreshLabels();
+        const chat = changes[sitePage.threadKey()];
+        if (chat && Records.visible(chat.oldValue as ChatRecord) !== Records.visible(chat.newValue as ChatRecord)) requestRender();
+        if (Object.keys(changes).some(key => key.startsWith(sitePage.threadKey('')))) refreshLabels();
     });
 }
 
 domWatcher.watchUrl();
-tagalystStorage.migrate()
+storageService.ready()
     // Old marks stay where they are, and the next page load tries again.
-    .catch(err => console.error('[tagalyst] storage migration failed', err))
+    .catch(err => {
+        console.error('[tagalyst] storage is not ready', err);
+        Utils.notify('Tagalyst could not open its storage. Your marks are not shown and nothing is saved. Reload the page to try again.');
+    })
     .then(() => pageController.sync())
     .catch(err => console.error('[tagalyst] start failed', err));

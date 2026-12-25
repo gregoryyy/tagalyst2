@@ -28,6 +28,20 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
     const setStorage = (items: Record<string, any>) =>
         options.evaluate((v: any) => (globalThis as any).chrome.storage.local.set(v), items);
 
+    /** What is stored for a chat, or for one message of it. */
+    const chat = async (id: string) => (await storage())[`chat:chatgpt:${id}`];
+    const mark = async (id: string, key: string): Promise<any> =>
+        Object.values<any>((await chat(id))?.marks || {}).find(m => m.keys.includes(key));
+    /** The saved texts, read from the extension's database. */
+    const texts = (): Promise<any[]> => options.evaluate(() => new Promise((resolve, reject) => {
+        const open = indexedDB.open('tagalyst', 1);
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+            const all = open.result.transaction('texts').objectStore('texts').getAll();
+            all.onsuccess = () => { open.result.close(); resolve(all.result); };
+        };
+    }));
+
     /** Polls a page expression until it equals the expected value; reports the last value otherwise. */
     const until = async (read: () => Promise<any>, expected: any, timeout = 5000) => {
         const end = Date.now() + timeout;
@@ -123,7 +137,7 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
         await sleep(300);
         await click(`${msg('a-a1')} .ext-focus-button`);
         await until(() => text(`${msg('a-a1')} .ext-focus-button`), '★');
-        await until(async () => (await storage())['-c-alpha:a-a1']?.starred, true);
+        await until(async () => (await mark('alpha', 'a-a1'))?.starred, true);
     });
 
     it('keeps marks when a chat moves into a project, also those saved by older versions', async () => {
@@ -131,7 +145,7 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
         const starred = () => page.evaluate(() => Array.from(document.querySelectorAll('.ext-starred')).map(el => el.getAttribute('data-message-id')));
         await open('/c/alpha');
         await until(starred, ['a-a1']);
-        await until(async () => Object.keys(await storage()).filter(k => k.endsWith(':a-a1')), ['-c-alpha:a-a1']);
+        expect((await mark('alpha', 'a-a1')).starred).toBe(true);
         await page.close();
         await open('/g/g-p-2-other/c/alpha');
         await until(starred, ['a-a1']);
@@ -162,7 +176,7 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
         await until(() => page.evaluate(`!!${FIND}('.ext-tag-editor')`), true);
         await page.keyboard.type('Foo, bar');
         await click('.ext-tag-editor-save');
-        await until(async () => (await storage())['-c-alpha:a-u1']?.tags, ['foo', 'bar']);
+        await until(async () => (await mark('alpha', 'a-u1'))?.tags, ['foo', 'bar']);
         await until(() => text('.ext-tag-list'), 'bar1foo1');
     });
 
@@ -228,9 +242,9 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
         await until(messagesWithToolbar, ALPHA);
         await until(() => text('.ext-thread-meta-name'), 'alpha title');
         await sleep(1000);
-        const data = await storage();
-        const lengths = ['alpha', 'beta', 'gamma'].map(id => data[`__tagalyst_thread__${id}`]?.length);
-        const names = ['alpha', 'beta', 'gamma'].map(id => data[`__tagalyst_thread__${id}`]?.name);
+        const chats = await Promise.all(['alpha', 'beta', 'gamma'].map(chat));
+        const lengths = chats.map(c => c?.promptCount);
+        const names = chats.map(c => c?.name);
         expect(lengths).toEqual([3, 2, 1]);
         expect(names).toEqual(['alpha title', 'beta title', 'gamma title']);
         expect(await text('.ext-thread-meta-length')).toBe('3 prompts');
@@ -244,7 +258,7 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
             const g = globalThis as any;
             g.seen = [];
             g.chrome.storage.onChanged.addListener((c: any) => {
-                const v = c.__tagalyst_thread__gamma?.newValue?.length;
+                const v = c['chat:chatgpt:gamma']?.newValue?.promptCount;
                 if (typeof v === 'number') g.seen.push(v);
             });
         });
@@ -386,6 +400,88 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
         expect(errors).toEqual([]);
     });
 
+    it('keeps the text of opened chats for the library, and describes old marks', async () => {
+        const send = (command: object) => options.evaluate((c: any) => (globalThis as any).chrome.runtime.sendMessage(c), command);
+        await setStorage({ '-c-alpha:a-a1': { starred: true } });
+        await send({ type: 'texts.clear' });
+        await open('/c/alpha');
+        await until(async () => (await texts()).length, ALPHA.length, 8000);
+        const saved = new Map((await texts()).map(t => [t.key, t]));
+        expect(ALPHA.map(key => saved.get(key).ordinal)).toEqual([0, 1, 2, 3, 4, 5]);
+        expect(ALPHA.map(key => saved.get(key).prev)).toEqual([null, ...ALPHA.slice(0, -1)]);
+        expect(saved.get('a-u1')).toMatchObject({ chat: 'chat:chatgpt:alpha', role: 'user', lasting: true, text: 'First line\n  indented line\nneedle' });
+        expect(saved.get('a-a2').text).toContain('paragraph 1.\n\nLong answer paragraph 2.');
+        expect(await mark('alpha', 'a-a1')).toMatchObject({ role: 'assistant', ordinal: 1, snippet: { text: 'Short needle answer needle paragraph 1.', by: 'chars:300' } });
+        expect((await chat('alpha')).url).toBe('https://chatgpt.com/c/alpha');
+
+        // Opening it again writes nothing; a shorter snippet is made from the saved text.
+        await page.close();
+        await open('/c/alpha');
+        await until(messagesWithToolbar, ALPHA);
+        await sleep(3000);
+        expect(await texts()).toEqual(Array.from(saved.values()));
+        await options.evaluate(() => {
+            const input = document.getElementById('snippet-size') as HTMLInputElement;
+            input.value = '50';
+            input.dispatchEvent(new Event('change'));
+        });
+        await until(async () => (await mark('alpha', 'a-a1')).snippet.by, 'chars:50');
+        expect(errors).toEqual([]);
+    });
+
+    it('exports marks and texts to a file that brings everything back', async () => {
+        await setStorage({ '-c-alpha:a-a1': { starred: true } });
+        const send = (command: object) => options.evaluate((c: any) => (globalThis as any).chrome.runtime.sendMessage(c), command);
+        await send({ type: 'texts.clear' });
+        await open('/c/alpha');
+        await until(async () => (await texts()).length, ALPHA.length, 8000);
+        const before = [await chat('alpha'), await texts()];
+        const file: string = await options.evaluate(async () => {
+            const g = globalThis as any;
+            const parts: any[] = [];
+            g.showSaveFilePicker = async () => ({ createWritable: async () => ({ write: async (b: Blob) => { parts.push(b); }, close: async () => undefined }) });
+            document.getElementById('export-storage')!.click();
+            while (!parts.length) await new Promise(r => setTimeout(r, 50));
+            return parts[0].text();
+        });
+        expect(Object.keys(JSON.parse(file)).filter(key => key.startsWith('-c-'))).toEqual([]);
+        await page.close();
+        await send({ type: 'storage.clear' });
+        expect([await chat('alpha'), await texts()]).toEqual([undefined, []]);
+        await options.evaluate((content: string) => {
+            const transfer = new DataTransfer();
+            transfer.items.add(new File([content], 'export.json'));
+            const input = document.getElementById('import-file') as HTMLInputElement;
+            input.files = transfer.files;
+            input.dispatchEvent(new Event('change'));
+        }, file);
+        await until(() => options.$eval('#import-choice', (el: HTMLElement) => el.hidden), false);
+        await options.$eval('#import-merge', (el: HTMLElement) => el.click());
+        await until(async () => [await chat('alpha'), await texts()], before);
+        page = null;
+    });
+
+    it('two tabs change the same message without losing anything', async () => {
+        await open('/c/alpha');
+        await until(messagesWithToolbar, ALPHA);
+        const first = page;
+        await click(`${msg('a-a1')} .ext-note`);
+        await until(() => page.evaluate(`!!${FIND}('.ext-note-editor')`), true);
+        await open('/c/alpha');
+        await until(messagesWithToolbar, ALPHA);
+        await sleep(300);
+        await click(`${msg('a-a1')} .ext-focus-button`);
+        await until(async () => (await mark('alpha', 'a-a1'))?.starred, true);
+        await page.close();
+        page = first;
+        await page.bringToFront();
+        await page.keyboard.type('typed before the star');
+        await click('.ext-note-save');
+        await until(async () => (await mark('alpha', 'a-a1'))?.note, 'typed before the star');
+        expect((await mark('alpha', 'a-a1')).starred).toBe(true);
+        await until(() => text(`${msg('a-a1')} .ext-focus-button`), '★');
+    });
+
     /** The icon as it is for the page's tab: badge and tooltip. */
     const icon = () => options.evaluate(async () => {
         const { tabs, action } = (globalThis as any).chrome;
@@ -409,15 +505,14 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
     };
 
     it('says on the icon and in the popup when the site has changed, keeps the marks, and recovers', async () => {
-        const mark = { '-c-alpha:a-a1': { starred: true } };
-        await setStorage(mark);
+        await setStorage({ '-c-alpha:a-a1': { starred: true } });
         await open('/c/alpha?changed');
         await sleep(3000);
         expect((await icon())[0]).toBe('');
         await until(async () => (await icon())[0], '!', 12000);
         expect((await icon())[1]).toContain('ChatGPT seems to have changed its page');
         expect(await messagesWithToolbar()).toEqual([]);
-        expect(await storage()).toEqual(expect.objectContaining(mark));
+        expect((await mark('alpha', 'a-a1')).starred).toBe(true);
         const popup = await openPopup();
         await until(() => popup.$eval('#status', (el: Element) => el.textContent), "ChatGPT: something doesn't work.");
         expect(await popup.$$eval('#problems .warn', (els: Element[]) => els.length)).toBe(1);
@@ -536,7 +631,7 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
             const answer = uuid(398, 'assistant');
             const q = `[data-chatgpt-search-message-ids="${user}"]`;
             const a = '[data-chatgpt-search-unit-key="turn-398:assistant"]';
-            const saved = async (id: string) => (await storage())[`-c-virtual:${id}`];
+            const saved = (id: string) => mark('virtual', id);
             await open('/c/virtual?layout=2026');
             await until(allHaveToolbars, true);
             await scrollTo(1);

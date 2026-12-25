@@ -8,6 +8,7 @@
 /// <reference path="./thread-metadata.ts" />
 /// <reference path="./transcript.ts" />
 /// <reference path="./thread-index.ts" />
+/// <reference path="./chat-texts.ts" />
 /// <reference path="../state/message-meta.ts" />
 /// <reference path="../controllers/toolbar.ts" />
 /// <reference path="../controllers/overview-ruler.ts" />
@@ -46,6 +47,7 @@ class ThreadRenderService {
         private readonly threadMetadataService: ThreadMetadataService,
         private readonly threadMetadataController: ThreadMetadataController,
         private readonly threadIndex: ThreadIndex = new ThreadIndex(),
+        private readonly chatTexts: ChatTextService | null = null,
     ) { }
 
     /**
@@ -72,6 +74,7 @@ class ThreadRenderService {
         this.threadKey = null;
         this.threadAdapter = null;
         this.queued = false;
+        this.chatTexts?.reset();
         this.threadIndex.reset();
         this.paintSearch([]);
     }
@@ -130,9 +133,10 @@ class ThreadRenderService {
                 key: message.adapter.storageKey(this.threadKey!),
             }));
             if (!entries.length) return;
-            const keys = entries.map(e => e.key);
-            const store = await this.storageService.read(keys);
+            const chat = await this.storageService.readChat(this.threadKey);
             if (token !== this.generation) return;
+            const store: Record<string, MessageValue> = {};
+            entries.forEach(({ adapter, key }) => { store[key] = this.storageService.valueOf(chat, adapter); });
             this.updateIndex(entries.map(({ adapter, key }) => ({ adapter, value: store[key] || {} })));
             // Without the start of the thread, numbers would be wrong and change on scrolling up.
             const numbered = this.threadIndex.complete;
@@ -176,6 +180,12 @@ class ThreadRenderService {
             }
             this.topPanelController.updateSearchResultCount();
             this.failures = 0;
+            this.chatTexts?.schedule(this.threadKey, chat, this.configService.keepsTexts());
+            if (this.threadIndex.complete) {
+                // Not awaited: what is found shows up with the change in storage.
+                this.storageService.relocate(this.threadKey, chat, this.threadIndex.items)
+                    .catch(err => console.error('[tagalyst] finding marks failed', err));
+            }
             await this.syncThreadMetadata();
         } catch (err) {
             this.reportRenderError(err, 'renderOnce');

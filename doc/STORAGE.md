@@ -1,147 +1,101 @@
 # Shared storage
 
-Status: proposal, not implemented. The decisions at the end are open.
+Status: implemented for ChatGPT, except the library page and its search. It goes with [SITES.md](SITES.md).
 
-Goal: one place to find everything marked in ChatGPT, Claude, Gemini and later sites. The library lists, filters and opens marks. It does not hold the chats themselves; full text is a later, separate layer.
+Goal: one place to find everything from ChatGPT, Claude, Gemini and later sites: marks, and the text of the chats.
 
-## What is missing today (schema 2)
+## Decisions
 
-| Today | Problem for a library |
+| Question | Decision |
 |---|---|
-| `-c-<chat>:<message>` holds `starred`, `tags`, `note`, `highlights` | Nothing to show for a star or tag: no text, author, date or link |
-| Keys don't name the site | Chats of two sites can't be told apart |
-| A message is found by the site's message id | Some sites may not show one |
-| Every tab reads, changes and writes whole records | Two tabs, or a tab and the library, can overwrite each other |
-| `__tagalyst_thread__<chat>` is written for every chat that is opened | The library must not list all of them |
-| Import replaces everything | Two computers can't be joined |
+| Snippets | Adjustable. The first method is 300 characters; logical and semantic chunks follow. |
+| What is searched | Whole chats. Ranking, filters and facets can be changed later. |
+| Sync between computers | None. An import that merges instead. |
+| Tag names | One set for all sites, lower case. |
 
-## Records
+Two consequences run through the design. Texts are stored whole and as facts, and everything that may change (snippets, ranking, facets) is made from them. And texts are kept apart from marks: marks are the user's work and can't be recreated, texts can.
 
-One record per chat, with all its marks. Opening a chat takes one read; the library reads all records once and then follows changes.
+## Two stores
 
-```ts
-// key: "chat:<site>:<chatId>", for example "chat:chatgpt:6a1f…"
-type ChatRecord = {
-    site: string;            // "chatgpt" | "claude" | "gemini" | …
-    chatId: string;          // as in the site's URL
-    url?: string;            // to open it; missing until opened with schema 3
-    title?: string;          // the site's title when last open
-    name?: string;           // the user's own
-    tags: string[];
-    note?: string;
-    starred: boolean;
-    promptCount?: number;
-    charCount?: number;
-    updatedAt?: number;      // last change by the user, not last visit
-    marks: Record<string, Mark>;
-};
+| | Marks and chats | Texts |
+|---|---|---|
+| Where | `chrome.storage.local` | IndexedDB `tagalyst` of the extension |
+| Key | `chat:<site>:<chatId>` | chat key and message key |
+| Types | `ChatRecord`, `Mark` in `src/shared/records.ts` | `TextRecord` in `src/worker/text-store.ts` |
+| Read by | every tab and the library, with change events | worker and the extension's pages |
 
-type Mark = {                // everything the user attached to one message
-    locator: Locator;
-    role?: 'user' | 'assistant';
-    excerpt?: string;        // first 300 characters of the message
-    starred: boolean;
-    tags: string[];
-    note?: string;
-    highlights: { id: string; start: number; end: number; text: string; annotation?: string }[];
-    createdAt?: number;
-    updatedAt?: number;
-};
+Both belong to the extension, so all sites share them. The `unlimitedStorage` permission lifts the limit of 10 MB; Chrome shows no warning for it.
 
-type Locator = {
-    messageId?: string;      // the site's id, if it has one
-    textHash?: string;       // of the normalized text
-    ordinal?: number;        // position in the chat, if its start was loaded
-};
-```
+**Chats.** One record per chat with title, the user's name for it, project, link, counts, star, tags, note and all marks. Every opened chat has one, for the counts in the sidebar.
 
-- A mark's key in `marks` is our own id. It never depends on the site, so a mark survives when a site changes its ids.
-- Dates are missing on converted marks. The library shows them as undated and does not invent one.
-- Tags are lower case and trimmed everywhere. Today only message tags are, so `Idea` on a chat and `idea` on a message count as two.
-- A mark without star, tags, note and highlights is deleted.
-- Chats without marks, tags, note or star keep their record for the counts in the sidebar. The library leaves them out.
+**Marks.** What the user attached to one message, with role, position, snippet and dates. Converted marks have no dates, and none are invented.
 
-## Finding the message again
+**Texts.** One entry per message: Markdown, role, hash, place in the chat (`ordinal`, `prev`), first and last time saved. Markdown keeps paragraphs, lists and code apart, which later methods for snippets need. `ordinal` is only set when the whole chat is known; `prev` links neighbours before that. Earlier branches of an edited chat stay.
 
-In this order, for each mark when its chat is open:
+## Snippets
 
-1. `messageId` is equal.
-2. `textHash` and role are equal. Among several, the one closest to `ordinal`.
-3. Same role, and the text starts with the excerpt. This finds an answer that was marked while still being written.
-4. Otherwise the mark is **unplaced**. It stays in the library with its excerpt and is never deleted or moved to a message that merely looks similar. A message that is not loaded yet is not unplaced; that is only known once the whole chat has been seen.
-
-After 2 and 3 the locator is updated. Highlights are checked against their stored `text`: if it is no longer at `start`, the only other occurrence in the message is used; with none or several, the highlight is shown in the library but not painted.
-
-## Where it is stored
-
-`chrome.storage.local`. It belongs to the extension, so all sites share it, and changes are announced to every tab and to the library.
-
-- Limit: 10 MB. At about 1 KB per mark that is on the order of 10,000 marks. Options shows the usage; the `unlimitedStorage` permission lifts the limit when needed.
-- Not IndexedDB from the content script: there it belongs to the site, so each AI would have its own.
-- Not `chrome.storage.sync`: its limit is about 100 KB in total.
-
-### One writer
-
-A service worker makes all changes, one after the other. Tabs and the library read storage directly and send changes as small commands:
+`src/shared/snippets.ts` has a list of methods. A method turns a text into spans:
 
 ```ts
-{ type: 'mark.update', chat: { site, chatId, url, title }, locator, role, excerpt, change: { starred: true } }
-{ type: 'chat.update', chat, change: { addTags: ['idea'] } }
+snippetStrategies.chars = { split: (text, size) => [{ start: 0, end: 300 }, …] };
 ```
 
-A command says what changed, not what the whole record should look like. Two tabs can then change the same chat without losing anything. A failed command is reported to the user, and the page keeps showing the stored state.
+- The setting names the method and the size: `snippetStrategy` and `snippetSize`. Options shows the size.
+- A method may return a promise, so one that asks a model fits in.
+- A mark keeps its first snippet and the name of the method that made it. When the setting changes, the worker makes all of them again from the stored texts. Marks whose text is not stored follow when their chat is next opened.
+- Snippets of whole chats, for search, are not stored. The search makes them when it needs them, or keeps an index that can be thrown away.
 
-The worker accepts commands only from the extension's own pages and its content scripts on supported sites, and it takes the site from the sender's address, not from the message.
+To add a method: an entry in the list, and its name in the setting.
 
-## Reading the page
+## One writer
 
-Storage and library never see a selector. `site`, `chatId`, `messageId`, role, text and link come from the page layer, see [SITES.md](SITES.md).
+The service worker (`src/worker/store.ts`) makes all changes, one after the other. Tabs and pages read directly and send commands: `mark.update`, `mark.locate`, `chat.update`, `chat.texts`, and from the extension's own pages also import and delete.
 
-## Library page
+- A command says what changed, not what the result should be. Two tabs can then change the same message without losing anything.
+- Each command can be repeated without harm. Chrome may stop a worker at any time; the tab then sends the command again.
+- If the user's change could not be saved, the page says so.
+- The worker takes the site from the sender's address, never from the message. Links are only kept if they lead to that site.
 
-A page of the extension, opened from its toolbar icon, which does nothing today.
+## Finding a message again
 
-- Lists marks and marked chats of all sites, newest first, undated ones last.
-- Filters: text (excerpt, note, highlight, title), tags, site, kind (star, tag, note, highlight).
-- Edits tags and notes, deletes marks, exports the filtered list as Markdown.
-- A click opens the chat and asks the worker which mark to go to. In a long chat the message may not be loaded; the page then scrolls up in steps until it appears or the start is reached, and says so if it isn't found.
-- Excerpts and titles come from web pages. They are shown as text, never as HTML.
+1. One of the mark's keys is the message's key: the site's id, or a hash if it has none.
+2. If the whole chat is known and the mark's message is not in it: role and text are equal. A short text must also be in the same place, because "yes" is often said twice.
+3. For an answer that was marked while it was being written: exactly one answer starts with the stored beginning.
+4. Otherwise the mark is unplaced. It stays stored with its snippet, and is never moved to a message that merely looks similar.
+
+After 2 and 3 the new key is added to the mark. The old one stays, so the mark is also found if the site goes back.
+
+## Saving texts
+
+The page hands over a chat's text two seconds after it has stopped changing, in small steps, and only what is new. Only what the browser has loaded can be saved: of a long chat, the part that was scrolled through. Chats that were not opened with this version are not in the store.
 
 ## Conversion from schema 2
 
-1. Join `-c-<chat>:<message>` and `__tagalyst_thread__<chat>` into `chat:chatgpt:<chat>`. The message part becomes `messageId` if it is a UUID, otherwise `textHash`.
-2. Save the new records, then the schema number. The old keys stay for one release, so that going back to the previous version loses only what was changed since. The next release removes them.
-3. Keys that belong to no chat are kept as they are and counted in Options.
+The worker converts on first start, in one write. The old keys stay for one version so that the previous version still works; the next version removes them. If the conversion fails, nothing is written at all and the page says so. Export leaves the old keys out.
 
-Excerpt, role and link of old marks are unknown. They are filled in when the chat is next opened; until then the library shows its title, or its id if there is none. If the old and new copies don't fit within 10 MB, nothing is changed and Options says so.
+## Export and import
 
-Export writes schema 3. Import accepts both and asks whether to replace or merge. Merging follows the rules of `mergeMessageValues` in `src/shared/storage.ts`: nothing is dropped, and different notes are joined.
+Export writes both stores into one JSON file, without texts if the box in Options is cleared. Import accepts files of all versions, checks them first, and asks:
+
+- **Add to what is here**: joins chat by chat and mark by mark. Nothing is dropped; different notes are joined; of a text the newer one stays.
+- **Replace everything**: texts are only replaced if the file has some.
+
+A mark that was deleted on one computer comes back from the other, because the file doesn't say what was deleted.
 
 ## Privacy
 
-- New on disk: 300 characters of each marked message, and links to chats. Nothing of unmarked messages.
-- Nothing leaves the computer. There is no sync; export and import connect two computers.
-- The file from Export contains these excerpts and is not encrypted.
+- On disk, not encrypted: the text of every chat that is opened, titles and links. The setting "Keep the text of chats I open" turns this off, and "Delete texts" removes what is there.
+- Nothing leaves the computer. An exported file contains all of it.
 
-## Full text later
+## Next: the library page
 
-Searching the text of all chats is a second layer: an IndexedDB owned by the extension, written by the same worker, off by default and switched on per site. It covers only what was loaded in the browser. The records above don't change for it; a search hit leads to a chat and a locator, as a mark does.
+Opened from the popup of the icon.
 
-## Order of work
+- **Search** over marks and texts of all sites. It returns snippets with their chat and message.
+- **Ranking** is one function from a hit's facts to a number, in a file of its own: words found and where (title, tag, note, highlight, text), marks, age.
+- **Facets** are a list of name and function: site, project, role, kind of mark, tag, period. Adding one means adding an entry, not changing the store.
+- Edits tags and notes, deletes marks, exports the list as Markdown.
+- A click opens the chat at the message. In a long chat it scrolls up until the message appears, and says so if it doesn't.
+- Text from chats is shown as text, never as HTML.
 
-The page layer comes first, see [SITES.md](SITES.md#order-of-work). Then:
-
-1. Records, worker, conversion and merging import, on ChatGPT only. Nothing changes visibly except that marks start to collect excerpts and dates.
-2. Library page. Useful with ChatGPT alone, and the test of the format.
-3. Full text, if the library shows that it is needed.
-
-Tests for step 1: conversion of an export from the current version, commands from two tabs to one chat, a full storage, a worker stopped in the middle, messages with changed ids and changed text, and commands from a foreign sender.
-
-## Open decisions
-
-| Question | Proposal |
-|---|---|
-| Store an excerpt of each marked message? | Yes, 300 characters. Without it the library can't show what a star refers to. |
-| Full text of chats? | Not now. |
-| Sync between computers? | No. Merging import instead. |
-| Same tag names on all sites? | Yes, one set of tags. |
+Search first goes through all texts without an index. An index follows if that is too slow with real data.

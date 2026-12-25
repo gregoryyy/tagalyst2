@@ -1,17 +1,17 @@
 import { describe, expect, it, beforeEach } from '@jest/globals';
-import { ThreadMetadataService, sitePage } from '../test-exports';
+import { Records, ThreadMetadataService, sitePage } from '../test-exports';
+
+const KEY = 'chat:chatgpt:abc';
 
 class StubStorage {
-    public written: Record<string, any> = {};
+    public changes: any[] = [];
     public store: Record<string, any> = {};
-    async read(keys: string[]) {
-        const res: Record<string, any> = {};
-        keys.forEach(k => { res[k] = this.store[k]; });
-        return res;
-    }
-    async write(record: Record<string, any>) {
-        Object.assign(this.store, record);
-        Object.assign(this.written, record);
+    async readChat(key: string) { return this.store[key] || null; }
+    async updateChat(key: string, change: any) {
+        this.changes.push(change);
+        const record = JSON.parse(JSON.stringify(this.store[key] || { marks: {} }));
+        Records.apply(record, change, Records.CHAT_FIELDS);
+        return (this.store[key] = record);
     }
 }
 
@@ -24,22 +24,17 @@ describe('ThreadMetadataService', () => {
         service = new ThreadMetadataService(storage as any);
     });
 
-    it('reads stored metadata', async () => {
-        storage.store['__tagalyst_thread__abc'] = { name: 'My Thread' };
-        const meta = await service.read('abc');
-        expect(meta).toEqual({ name: 'My Thread' });
+    it('reads the record of the chat', async () => {
+        storage.store[KEY] = { name: 'My Thread', promptCount: 4, marks: {} };
+        expect(await service.read('abc')).toEqual({ name: 'My Thread', length: 4 });
+        expect(await service.read('unknown')).toEqual({});
     });
 
-    it('writes metadata under prefixed key', async () => {
-        await service.write('abc', { name: 'Thread', tags: ['x'] });
-        expect(storage.store['__tagalyst_thread__abc']).toEqual({ name: 'Thread', tags: ['x'] });
-    });
-
-    it('changes one field and keeps the others', async () => {
-        storage.store['__tagalyst_thread__abc'] = { name: 'Thread', size: 10 };
-        const result = await service.update('abc', (meta: any) => { meta.length = 80; });
-        expect(storage.store['__tagalyst_thread__abc']).toEqual({ name: 'Thread', size: 10, length: 80 });
-        expect(result.length).toBe(80);
+    it('sends only what changed', async () => {
+        storage.store[KEY] = { name: 'Thread', tags: ['a', 'b'], marks: {} };
+        const result = await service.update('abc', (meta: any) => { meta.length = 80; meta.tags = ['b', 'C']; });
+        expect(storage.changes).toEqual([{ set: { promptCount: 80 }, addTags: ['c'], removeTags: ['a'] }]);
+        expect(result).toEqual({ name: 'Thread', tags: ['b', 'c'], length: 80 });
     });
 
     it('does not lose concurrent updates', async () => {
@@ -47,13 +42,13 @@ describe('ThreadMetadataService', () => {
             service.update('abc', (meta: any) => { meta.length = 3; }),
             service.update('abc', (meta: any) => { meta.starred = true; }),
         ]);
-        expect(storage.store['__tagalyst_thread__abc']).toEqual({ length: 3, starred: true });
+        expect(storage.store[KEY]).toEqual({ promptCount: 3, starred: true, marks: {} });
     });
 
-    it('writes nothing when nothing changed', async () => {
-        storage.store['__tagalyst_thread__abc'] = { length: 3 };
+    it('sends nothing when nothing changed', async () => {
+        storage.store[KEY] = { promptCount: 3, marks: {} };
         await service.update('abc', (meta: any) => { meta.length = 3; });
-        expect(storage.written).toEqual({});
+        expect(storage.changes).toEqual([]);
     });
 });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach, jest } from '@jest/globals';
-import { TAGALYST_CONFIG_STORAGE_KEY, TAGALYST_DEFAULT_CONFIG } from '../test-exports';
+import { TAGALYST_CONFIG_STORAGE_KEY, TAGALYST_DEFAULT_CONFIG, TagalystStore } from '../test-exports';
 import '../../src/shared/storage';
 import '../../src/options';
 import chromeMock from '../mocks/chrome';
@@ -20,6 +20,8 @@ const buildDom = () => {
         <button id="export-storage" type="button">Export</button>
         <button id="clear-storage" type="button">Delete</button>
         <input type="file" id="import-file" />
+        <div id="import-choice" hidden><span id="import-name"></span>
+        <button id="import-merge"></button><button id="import-replace"></button><button id="import-cancel"></button></div>
     </main>
     `;
 };
@@ -31,6 +33,11 @@ describe('OptionsController', () => {
     beforeEach(async () => {
         (global as any).chrome = chromeMock;
         chromeMock.storage.local.clear(() => undefined);
+        const store = new TagalystStore({ clear: async () => undefined });
+        (chromeMock as any).runtime = {
+            sendMessage: (command: any) => store.handle(command, { own: true })
+                .then((value: any) => ({ ok: true, value }), (err: any) => ({ ok: false, error: err.message })),
+        };
         buildDom();
         const Controller = getController();
         const controller = new Controller();
@@ -84,25 +91,36 @@ describe('OptionsController', () => {
         expect(storageSize.textContent).toContain('bytes');
     });
 
-    it('writes exported data to storage when importing', async () => {
-        const importInput = document.getElementById('import-file') as HTMLInputElement;
-        const data = { foo: 'bar' };
-        const file = {
-            name: 'data.json',
-            type: 'application/json',
-            text: () => Promise.resolve(JSON.stringify(data)),
-        } as any;
-        // Stub confirm to true
-        jest.spyOn(window, 'confirm').mockReturnValue(true);
-        const changeEvent = new Event('change');
-        Object.defineProperty(importInput, 'files', {
-            value: [file],
-            writable: false,
-        });
-        importInput.dispatchEvent(changeEvent);
-        await new Promise(resolve => setTimeout(resolve, 0));
-        const all = await new Promise(resolve => chrome.storage.local.get(null, resolve as any));
-        expect((all as any).foo).toBe('bar');
+    const settle = () => new Promise(resolve => setTimeout(resolve, 20));
+    const choose = async (content: string) => {
+        const input = document.getElementById('import-file') as HTMLInputElement;
+        Object.defineProperty(input, 'files', { value: [{ name: 'data.json', text: async () => content }], configurable: true });
+        input.dispatchEvent(new Event('change'));
+        await settle();
+    };
+    const all = () => new Promise<any>(resolve => chrome.storage.local.get(null, resolve as any));
+
+    it('asks whether to add or replace, and does that', async () => {
+        await new Promise(resolve => chrome.storage.local.set({ '-c-1:a': { note: 'here' } }, () => resolve(null)));
+        await choose(JSON.stringify({ '-c-2:b': { starred: true } }));
+        expect(document.getElementById('import-choice')!.hidden).toBe(false);
+        expect(Object.keys(await all())).not.toContain('chat:chatgpt:2');
+        document.getElementById('import-merge')!.click();
+        await settle();
+        expect(Object.keys(await all())).toEqual(expect.arrayContaining(['chat:chatgpt:1', 'chat:chatgpt:2']));
+        await choose(JSON.stringify({ '-c-3:b': { starred: true }, foo: 'bar' }));
+        document.getElementById('import-replace')!.click();
+        await settle();
+        expect(Object.keys(await all()).sort()).toEqual(['__tagalyst_config', '__tagalyst_schema__', 'chat:chatgpt:3', 'foo']);
+    });
+
+    it('refuses a wrong file without touching anything', async () => {
+        const before = await all();
+        jest.spyOn(console, 'error').mockImplementation(() => undefined);
+        await choose('[]');
+        expect(document.getElementById('import-choice')!.hidden).toBe(true);
+        expect(document.getElementById('status')!.textContent).toContain('Not a Tagalyst export');
+        expect(await all()).toEqual(before);
     });
 
     it('clears storage via clear button', async () => {

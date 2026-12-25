@@ -1,6 +1,6 @@
 # Page layer
 
-Status: steps 1 and 2 are implemented, for ChatGPT, in `src/sites/`. The rest is a proposal and goes with [STORAGE.md](STORAGE.md).
+Status: steps 1 to 3 are implemented, for ChatGPT, in `src/sites/`. It goes with [STORAGE.md](STORAGE.md).
 
 Goal: everything the extension knows about an AI site's page is in one place per site. A vendor's change then means a change there and nowhere else, and a new vendor is a new folder.
 
@@ -37,14 +37,14 @@ sites/chatgpt.ts     messages: roles-2023 | units-2026
 | Can all this be read? | `health()` |
 
 - The model says what is there. What to do with it (pairs, numbers, matching marks) is shared code and the same for all sites.
-- `messageId()` is null when the site shows no lasting id. `messageKey()` then uses a hash of the text, as before; the locator in STORAGE.md will replace that.
+- `messageId()` is null when the site shows no lasting id. `messageKey()` then uses a hash of the text; [STORAGE.md](STORAGE.md#finding-a-message-again) says how a mark is found when that changes.
 - `chatId` and `messageId` go into storage. A new variant must return the same ids for the same chat as the old one, or say in its notes that it can't.
 
 ## A site
 
 A `SiteDefinition`, as in `src/sites/chatgpt.ts`: name, hosts, addresses, and per part a list of variants. A variant is a few selectors and small functions, without state, observers or changes to the page. Observing, timing, retrying and repairing stay in `PageController` and `DomWatcher`, once for all sites.
 
-To add a site: a file in `src/sites/`, its hosts and the file in `manifest.json`, a line in `test/test-exports.ts`, and a page in `test/fixtures/sites/<site>/`.
+To add a site: a file in `src/sites/`, its hosts in `src/sites/hosts.ts`, the hosts and the file in `manifest.json`, a line in `test/test-exports.ts`, and a page in `test/fixtures/sites/<site>/`.
 
 ### Choosing a variant
 
@@ -99,11 +99,9 @@ Each new site is a new host in the manifest, and Chrome asks the user to accept 
 
 ## Order of work
 
-This changes the order in STORAGE.md, because storage needs `site`, `chatId`, `messageId` and `chatUrl` from here.
-
 1. Done: page layer with ChatGPT behind it.
 2. Done: health state, the icon's message, Copy page structure, and saving a page without its text.
-3. Shared storage.
+3. Done: shared storage.
 4. Library page.
 5. Claude, from captured pages. The first real test of the model; expect to change it.
 6. Gemini.

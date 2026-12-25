@@ -13,6 +13,8 @@
     "../src/popup.ts",
     "../src/background.ts",
     "../src/shared/**/*.ts",
+    "../src/sites/hosts.ts",
+    "../src/worker/**/*.ts",
     "../src/types/**/*.d.ts"
   ]
 }

@@ -10,7 +10,8 @@ PageController (content.ts: one mount, one unmount)
  ├─ PageModel (src/sites: what the site's page looks like)
  ├─ PageHealthService + PageReport (icon, popup, reports)
  ├─ ThreadDom (scroll container, pairs)
- ├─ StorageService / ConfigService (chrome.storage glue)
+ ├─ StorageService (reads chats, sends changes to the worker) / ConfigService
+ ├─ ChatTextService (hands texts of the open chat to the worker)
  ├─ ThreadMetadataService + ThreadMetadataController (thread header toolbar)
  ├─ ThreadIndex (all messages seen, also unloaded ones)
  ├─ MessageMetaRegistry (per-message cache shared by services)
@@ -23,6 +24,10 @@ PageController (content.ts: one mount, one unmount)
  ├─ OverviewRulerController (conversation minimap + viewport sync)
  ├─ SidebarLabelController (labels in chat sidebar)
  └─ ProjectListLabelController (labels in project lists)
+
+Service worker (background.ts)
+ └─ TagalystStore (the only writer: chats, marks, conversion, import)
+     └─ TextStore (IndexedDB)
 ```
 
 ## Build & Globals
@@ -45,7 +50,7 @@ PageController (content.ts: one mount, one unmount)
 - `ScrollSpace` hides whether the scroller runs forward or, as in the 2026 structure, in reverse with negative `scrollTop`.
 
 ### StorageService + ConfigService
-- Storage access continues to flow through `StorageService.read`/`write` and the `readMessage` / `writeMessage` helpers so every caller uses adapter-derived keys.
+- `StorageService` reads chat records directly and sends changes to the service worker. `readMessage` remembers what it returned, `writeMessage` sends only what differs from it. The format is in [STORAGE.md](STORAGE.md).
 - `ConfigService` notifies listeners of an update and schedules a render. The listener in `content.ts` clears search and tags when they are disabled and shows or removes each surface.
 
 ### MessageMetaRegistry
@@ -105,6 +110,6 @@ The content script is modular; `content.ts` orchestrates services/controllers/ad
 ## Known Risks / Quality Focus
 - Globals/imports are fragile and scattered; plan to centralize ambient attachments and consider a future MV3-safe module strategy without breaking classic content scripts.
 - Controllers sometimes carry state and DOM knowledge; push state into services with clear contracts and keep controllers thin.
-- Storage/search limits: only `chrome.storage.local` is used; no transcript cache or index. IndexedDB-backed indexing plus hash-based incremental updates is the intended path.
+- Texts of chats are stored but not searchable yet; the library page is the next step.
 - The 2026 page structure is implemented from reports, not from the live site. In particular, some reports say that the chat list no longer consists of links; then labels go by the title a chat had when it was last open, and chats with the same title get none.
 - Testing gaps: the browser tests run on synthetic pages; a sanitized capture of the live page is missing.
