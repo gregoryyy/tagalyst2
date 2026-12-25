@@ -102,8 +102,7 @@ The content script is modular; `content.ts` orchestrates services/controllers/ad
 ## Known Risks / Quality Focus
 - Globals/imports are fragile and scattered; plan to centralize ambient attachments and consider a future MV3-safe module strategy without breaking classic content scripts.
 - Controllers sometimes carry state and DOM knowledge; push state into services with clear contracts and keep controllers thin.
-- The key of a message contains the URL path. Moving a chat into a project changes the path, and its tags, stars and highlights are no longer found.
 - DOM coupling: `ChatGptThreadAdapter`/`ThreadDom` bake selectors; introduce a firmer adapter boundary (harvest + render) and a normalized transcript model so UI and indexing can swap data sources (DOM/API).
 - Storage/search limits: only `chrome.storage.local` is used; no transcript cache or index. IndexedDB-backed indexing plus hash-based incremental updates is the intended path.
-- The 2026 page structure is implemented from reports, not from the live site. In particular, some reports say that the chat list no longer consists of links; labels need links.
+- The 2026 page structure is implemented from reports, not from the live site. In particular, some reports say that the chat list no longer consists of links; then labels go by the title a chat had when it was last open, and chats with the same title get none.
 - Testing gaps: the browser tests run on synthetic pages; a sanitized capture of the live page is missing.

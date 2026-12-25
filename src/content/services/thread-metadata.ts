@@ -1,8 +1,11 @@
+/// <reference path="../../shared/storage.ts" />
 /// <reference path="./storage.ts" />
 /// <reference path="../utils.ts" />
 
 type ThreadMetadata = {
     name?: string;
+    /** ChatGPT's own title when the chat was last open. */
+    title?: string;
     tags?: string[];
     note?: string;
     length?: number;
@@ -47,6 +50,16 @@ class ThreadMetadataService {
         });
         this.queue = task.catch(() => undefined);
         return task;
+    }
+
+    /** Chats by ChatGPT's title, without titles that several chats have. */
+    async byTitle(): Promise<Map<string, ThreadMetadata>> {
+        const found = new Map<string, ThreadMetadata | null>();
+        Object.entries(await tagalystStorage.readAll()).forEach(([key, meta]) => {
+            if (!key.startsWith(ThreadMetadataService.PREFIX) || !meta?.title) return;
+            found.set(meta.title, found.has(meta.title) ? null : meta);
+        });
+        return new Map(Array.from(found).filter((entry): entry is [string, ThreadMetadata] => !!entry[1]));
     }
 
     private buildKey(threadId: string) {

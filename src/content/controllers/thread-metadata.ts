@@ -20,6 +20,8 @@ class ThreadMetadataController {
     /** Whether the prompt count covers the whole thread. */
     private complete = true;
     private nameBeforeEdit: string | null = null;
+    private renderedTitle = '';
+    private titleOwner = { title: '', threadId: '' };
     private titleRefreshTimer: number | null = null;
 
     constructor(private readonly service: ThreadMetadataService, private readonly editor: EditorController) { }
@@ -96,6 +98,11 @@ class ThreadMetadataController {
     place(container: HTMLElement) {
         const header = this.headerEl;
         if (!header || this.isEditingName) return;
+        if (this.currentThreadId && document.title !== this.renderedTitle) {
+            const threadId = this.currentThreadId;
+            this.renderedTitle = document.title;
+            this.service.read(threadId).then(meta => this.render(threadId, meta));
+        }
         const button = ThreadMetadataController.findModelButton();
         if (button?.parentElement) {
             if (button.nextElementSibling === header) {
@@ -148,13 +155,19 @@ class ThreadMetadataController {
         this.complete = complete;
         if (!this.headerEl || this.currentThreadId !== threadId) return;
         const pageInfo = this.readPageInfo(threadId);
-        const pageTitle = pageInfo.threadTitle;
+        const linkTitle = pageInfo.threadTitle;
+        const pageTitle = linkTitle || this.readDocumentTitle(threadId);
+        if (pageTitle && meta.title !== pageTitle) {
+            meta = await this.service.update(threadId, stored => { stored.title = pageTitle; });
+            if (!this.headerEl || this.currentThreadId !== threadId) return;
+        }
         const resolvedName = meta.name || pageTitle || 'Untitled thread';
         if (!meta.name && !pageTitle) {
             this.scheduleTitleRefresh(threadId);
         }
         if (!this.isEditingName) {
-            if (!meta.name && resolvedName && resolvedName !== 'Untitled thread') {
+            // The document's title can lag behind; only the chat's own link names it for good.
+            if (!meta.name && linkTitle) {
                 meta = await this.service.update(threadId, stored => { stored.name = stored.name || resolvedName; });
                 if (!this.headerEl || this.currentThreadId !== threadId) return;
             }
@@ -302,6 +315,15 @@ class ThreadMetadataController {
             if (this.isEditingName || this.currentThreadId !== threadId) return;
             this.render(threadId, await this.service.read(threadId));
         }, 800);
+    }
+
+    /** The tab's title, for when the chat list has no links. Right after a change of chat it is still the old one. */
+    private readDocumentTitle(threadId: string): string | null {
+        const title = document.title.replace(/^ChatGPT\s*[-–|]\s*|\s*[-–|]\s*ChatGPT$/g, '').trim();
+        if (!title || title === 'ChatGPT') return null;
+        if (this.titleOwner.title === title && this.titleOwner.threadId !== threadId) return null;
+        this.titleOwner = { title, threadId };
+        return title;
     }
 
     private readPageInfo(threadId: string): { threadTitle: string | null; projectTitle: string | null } {

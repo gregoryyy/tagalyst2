@@ -235,6 +235,7 @@ class OptionsController {
                 if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Not a Tagalyst export');
                 await tagalystStorage.clear();
                 await tagalystStorage.write(data);
+                await tagalystStorage.migrate(); // the file can be from an older version
                 const cfg = await getConfig();
                 this.setToggleState(cfg);
                 await renderStorageUsage(this.storageSizeEl);

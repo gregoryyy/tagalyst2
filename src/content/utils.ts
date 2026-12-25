@@ -102,11 +102,13 @@ namespace Utils {
     }
 
     /**
-     * Generates a thread-level key using the conversation ID when available.
+     * Thread part of the storage keys. A chat keeps its key when it moves between projects.
      */
     export function getThreadKey(): string {
         try {
             const u = new URL(location.href);
+            const chat = u.pathname.match(/\/c\/([^/]+)/);
+            if (chat) return `/c/${chat[1]}`.replace(/\W+/g, "-");
             if (u.pathname && u.pathname.length > 1) return u.pathname.replace(/\W+/g, "-");
         } catch { /* noop */ }
         return hashString(document.title + location.host);

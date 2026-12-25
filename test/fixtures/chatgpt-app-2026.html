@@ -75,7 +75,14 @@
     render();
     scroller.addEventListener('scroll', render);
   }, 200);
-  setTimeout(() => { document.querySelector('nav[aria-label="History"]').innerHTML = '<a href="/c/virtual">virtual title</a>'; }, 700);
+  // ?nolinks: chats in the sidebar are plain elements, as reported since autumn 2026.
+  const nolinks = new URLSearchParams(location.search).has('nolinks');
+  setTimeout(() => {
+    if (nolinks) document.title = 'virtual title';
+    document.querySelector('nav[aria-label="History"]').innerHTML = nolinks
+      ? '<div><div>virtual title</div></div><div><div>twin</div></div><div><div>other chat title</div></div>'
+      : '<a href="/c/virtual">virtual title</a>';
+  }, 700);
   setTimeout(renderHeader, 900);
   setTimeout(renderHeader, 1600);
 </script>

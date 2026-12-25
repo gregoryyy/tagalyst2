@@ -4,7 +4,6 @@ Also see Issues: https://github.com/gregoryyy/tagalyst2/issues
 
 Bugs / Cleanup
 - Check the 2026 page structure on the live site (`scripts/dom-shape.js`), above all the chat list, the page header and the message ids.
-- Message keys contain the URL path: tags and stars are lost from view when a chat moves into a project. Needs a migration.
 - Export of a long chat covers what has been loaded; load the rest automatically.
 
 Next

@@ -7,7 +7,12 @@ class ExportController {
      */
     copyThread(_container: HTMLElement, focusOnly: boolean) {
         try {
-            this.writeToClipboard(this.buildMarkdown(threadIndex.items, focusOnly));
+            const markdown = this.buildMarkdown(threadIndex.items, focusOnly);
+            if (!markdown) {
+                Utils.notify('Nothing copied: no message is marked.');
+                return;
+            }
+            this.writeToClipboard(markdown);
             if (!focusOnly && !threadIndex.complete) {
                 Utils.notify('Copied the messages loaded so far. Scroll up through the chat to load the rest, then copy again.');
             }

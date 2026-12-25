@@ -59,7 +59,7 @@ Note: Tagalyst 1 was not robust in the insane ChatGPT frontend structure. This v
 - `ARCH.md` tracks the ongoing refactor and the next structural steps; skim it when touching internals so new code follows the same dependency flow.
 
 ## Notes
-- Data is stored locally via `chrome.storage.local` keyed by `{threadKey}:{messageKey}`.
+- Data is stored locally via `chrome.storage.local` keyed by `{threadKey}:{messageKey}`. The thread key holds the chat's id without its project, so marks stay when a chat moves. Keys of versions before 2026 are converted on the first page load; older versions don't find the converted ones, so export the storage in Options first if you may want to go back.
 - Whenever ChatGPT exposes `data-message-id` on a message, that UUID becomes the `{messageKey}` input so the backend (or other tools) can correlate records 1:1. If the attribute is missing we fall back to a hash of the message text + position.
 - ChatGPT marks messages in one of two ways, and both are supported: `data-message-author-role` with `data-message-id`, and since autumn 2026 `data-chatgpt-search-unit-key`. All of these selectors are in `src/content/utils.ts` (`findMessages`, `getMessageId`, `getMessageRole`).
 - The support for the 2026 structure is based on public bug reports of other extensions and has not been checked on the live site. If something doesn't show up, paste `scripts/dom-shape.js` into the DevTools console of an open chat: it copies the structure of the page without its text.

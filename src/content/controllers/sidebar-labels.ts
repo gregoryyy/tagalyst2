@@ -62,7 +62,38 @@ class SidebarLabelController {
 
     protected findRoot(): Element | null {
         // The page has several navs; the history is the one with chats in it.
-        return document.querySelector(`nav ${this.linkSelector}`)?.closest('nav') || null;
+        const linked = document.querySelector(`nav ${this.linkSelector}`)?.closest('nav');
+        if (linked) return linked;
+        // Reported since autumn 2026: chats that are not links. Take the list with the most text.
+        const size = (el: Element) => el.textContent?.length || 0;
+        return Array.from(document.querySelectorAll('nav, aside'))
+            .filter(el => !el.closest('main') && size(el))
+            .sort((a, b) => size(b) - size(a))[0] || null;
+    }
+
+    /** Without links, a chat is known by its title; ambiguous titles get no badge. */
+    private async renderByTitle(root: Element) {
+        const epoch = this.epoch;
+        const chats = await this.metadata.byTitle();
+        if (epoch !== this.epoch) return;
+        const rows = new Map<string, HTMLElement[]>();
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+            const parent = walker.currentNode.parentElement;
+            const title = walker.currentNode.nodeValue?.trim() || '';
+            if (!parent || !chats.has(title) || Utils.isExtensionNode(parent)) continue;
+            rows.set(title, [...(rows.get(title) || []), parent]);
+        }
+        const current = new Set<Element>();
+        rows.forEach((found, title) => {
+            if (found.length !== 1) return;
+            this.putBadge(found[0], chats.get(title)!);
+            current.add(found[0]);
+        });
+        // The site reuses rows for other chats.
+        root.querySelectorAll(`[data-ext="${this.marker}"]`).forEach(badge => {
+            if (!current.has(badge.parentElement!)) badge.remove();
+        });
     }
 
     protected renderBadge(badge: HTMLElement, meta: ThreadMetadata) {
@@ -83,6 +114,7 @@ class SidebarLabelController {
 
     private async renderAll(root: Element) {
         const links = Array.from(root.querySelectorAll<HTMLAnchorElement>(this.linkSelector));
+        if (!links.length && this.marker === 'labels') return this.renderByTitle(root);
         await Promise.all(links.map(link => this.renderItem(link)));
     }
 
@@ -91,7 +123,10 @@ class SidebarLabelController {
         const threadId = (link.getAttribute('href') || '').match(/\/c\/([^/?#]+)/)?.[1];
         if (!threadId) return;
         const meta = await this.metadata.read(threadId);
-        if (epoch !== this.epoch) return;
+        if (epoch === this.epoch) this.putBadge(link, meta);
+    }
+
+    private putBadge(link: HTMLElement, meta: ThreadMetadata) {
         const badge = document.createElement('span');
         badge.dataset.ext = this.marker;
         Utils.markExtNode(badge);

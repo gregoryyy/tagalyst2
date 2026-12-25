@@ -125,6 +125,18 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
         await until(async () => (await storage())['-c-alpha:a-a1']?.starred, true);
     });
 
+    it('keeps marks when a chat moves into a project, also those saved by older versions', async () => {
+        await setStorage({ '-g-g-p-1-name-c-alpha:a-a1': { starred: true } });
+        const starred = () => page.evaluate(() => Array.from(document.querySelectorAll('.ext-starred')).map(el => el.getAttribute('data-message-id')));
+        await open('/c/alpha');
+        await until(starred, ['a-a1']);
+        await until(async () => Object.keys(await storage()).filter(k => k.endsWith(':a-a1')), ['-c-alpha:a-a1']);
+        await page.close();
+        await open('/g/g-p-2-other/c/alpha');
+        await until(starred, ['a-a1']);
+        expect(errors).toEqual([]);
+    });
+
     it('page controls react to the mouse', async () => {
         await open('/c/alpha');
         await until(messagesWithToolbar, ALPHA);
@@ -410,6 +422,92 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
             // The start of the chat is not loaded: no invented numbers.
             expect(await text('.ext-thread-meta-length')).toMatch(/^\d+\+ prompts$/);
             expect(await page.evaluate(() => document.querySelectorAll('.ext-pair-number').length)).toBe(0);
+            expect(errors).toEqual([]);
+        });
+
+        it('knows chats by title when the sidebar has no links', async () => {
+            await setStorage({
+                '__tagalyst_thread__virtual': { starred: true },
+                '__tagalyst_thread__x': { starred: true, title: 'twin' },
+                '__tagalyst_thread__y': { starred: true, title: 'twin' },
+                '__tagalyst_thread__z': { tags: ['t'], title: 'other chat title' },
+            });
+            await open('/c/virtual?layout=2026&nolinks=1');
+            await until(() => text('.ext-thread-meta-name'), 'virtual title');
+            const rows = () => page.evaluate(() => Array.from(document.querySelectorAll('nav[aria-label="History"] > div'))
+                .map(el => el.textContent!.replace(/\(\d+\)$/, '')));
+            await until(rows, ['virtual title★', 'twin', 'other chat titlet']);
+            await sleep(1000);
+            expect(await rows()).toEqual(['virtual title★', 'twin', 'other chat titlet']);
+            expect(errors).toEqual([]);
+        });
+
+        it('has every message tool: tags, notes, highlights, search, collapse, shortcuts, focus export', async () => {
+            const user = uuid(398, 'user');
+            const answer = uuid(398, 'assistant');
+            const q = `[data-chatgpt-search-message-ids="${user}"]`;
+            const a = '[data-chatgpt-search-unit-key="turn-398:assistant"]';
+            const saved = async (id: string) => (await storage())[`-c-virtual:${id}`];
+            await open('/c/virtual?layout=2026');
+            await until(allHaveToolbars, true);
+            await scrollTo(1);
+            await sleep(1200); // the page header is replaced until then
+
+            await click(`${q} .ext-tag`);
+            await until(() => page.evaluate(`!!${FIND}('.ext-tag-editor')`), true);
+            await page.keyboard.type('foo');
+            await click('.ext-tag-editor-save');
+            await until(async () => (await saved(user))?.tags, ['foo']);
+            await until(() => text('.ext-tag-list'), 'foo1');
+
+            await click(`${a} .ext-note`);
+            await until(() => page.evaluate(`!!${FIND}('.ext-note-editor')`), true);
+            await page.keyboard.type('my note');
+            await click('.ext-note-save');
+            await until(async () => (await saved(answer))?.note, 'my note');
+
+            const word = await page.evaluate(async (sel: string) => {
+                document.querySelector(`${sel} p`)!.scrollIntoView({ block: 'center' });
+                await new Promise(r => setTimeout(r, 300));
+                const r = document.querySelector(`${sel} p`)!.getBoundingClientRect();
+                return { x: r.left + 10, y: r.top + r.height / 2 };
+            }, a);
+            await page.mouse.click(word.x, word.y, { count: 2 });
+            await until(() => page.evaluate(`!!${FIND}('.ext-highlight-menu-btn')?.getBoundingClientRect().width`), true);
+            await click('.ext-highlight-menu-btn');
+            await until(async () => (await saved(answer))?.highlights?.map((h: any) => h.text), ['Answer']);
+
+            await click(`${a} .ext-collapse`);
+            const isCollapsed = () => page.evaluate((sel: string) => document.querySelector(sel)!.classList.contains('ext-collapsed'), a);
+            await until(isCollapsed, true);
+            await click(`${a} .ext-collapse`);
+            await until(isCollapsed, false);
+
+            await click('.ext-search-input');
+            await page.keyboard.type('Question 398');
+            await until(() => text('.ext-search-count'), '1 result');
+            await page.keyboard.down('Control');
+            await page.keyboard.press('a');
+            await page.keyboard.up('Control');
+            await page.keyboard.press('Backspace');
+            await page.evaluate(`${FIND}('.ext-search-input').blur()`);
+
+            // Nothing marked: say so, and leave the clipboard alone.
+            await page.evaluate(() => navigator.clipboard.writeText('before'));
+            await click('#ext-export-starred');
+            await until(() => text('#ext-notice'), 'Nothing copied: no message is marked.');
+            expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('before');
+
+            await click(`${a} .ext-focus-button`);
+            await until(() => page.evaluate(() => document.querySelectorAll('.ext-starred').length), 1);
+            await until(async () => (await saved(answer))?.starred, true);
+            await page.keyboard.down('Control');
+            await page.keyboard.down('Alt');
+            await page.keyboard.press('KeyC');
+            await page.keyboard.up('Alt');
+            await page.keyboard.up('Control');
+            await until(async () => /Answer 398/.test(await page.evaluate(() => navigator.clipboard.readText())), true);
+            expect(await page.evaluate(() => navigator.clipboard.readText())).not.toContain('Answer 397');
             expect(errors).toEqual([]);
         });
 

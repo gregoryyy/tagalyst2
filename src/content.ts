@@ -307,4 +307,8 @@ if (chrome?.storage?.onChanged) {
 }
 
 domWatcher.watchUrl();
-pageController.sync().catch(err => console.error('[tagalyst] start failed', err));
+tagalystStorage.migrate()
+    // Old marks stay where they are, and the next page load tries again.
+    .catch(err => console.error('[tagalyst] storage migration failed', err))
+    .then(() => pageController.sync())
+    .catch(err => console.error('[tagalyst] start failed', err));
