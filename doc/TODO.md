@@ -7,6 +7,7 @@ Bugs / Cleanup
 - Export of a long chat covers what has been loaded; load the rest automatically.
 
 Next
+- One library for ChatGPT, Claude and Gemini: storage design in [STORAGE.md](STORAGE.md), not started.
 - Cross-chat operations: search/export across threads, document assembly from tags/annotations. (Issues: #7, #9)
 - Additional page classifiers (e.g., for project overviews or future surfaces like Gemini) and attach controllers conditionally. (Issues: #12)
 - Performance tuning under large threads; smooth scroll/navigation and highlight rendering. (Issues: #10)
