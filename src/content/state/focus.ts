@@ -389,7 +389,7 @@ class FocusController {
         const mode = this.focus.getMode();
         const glyph = focusGlyphs[mode] || focusGlyphs[FOCUS_MODES.STARS];
         const desc = this.getModeLabel();
-        const starFallbackActive = mode === FOCUS_MODES.STARS && !this.hasStarredMessages();
+        const starFallbackActive = mode === FOCUS_MODES.STARS && !this.getMatches().length;
         const navGlyph = starFallbackActive ? glyph.empty : glyph.filled;
         const navTitlePrev = starFallbackActive ? 'Previous message' : `Previous ${desc}`;
         const navTitleNext = starFallbackActive ? 'Next message' : `Next ${desc}`;
@@ -428,21 +428,6 @@ class FocusController {
             if (!meta) return false;
             return this.focus.isMessageFocused(meta, node);
         });
-    }
-
-    private hasStarredMessages(): boolean {
-        let found = false;
-        this.messages.forEach((meta, el) => {
-            if (found) return;
-            if (!document.contains(el)) {
-                this.messages.delete(el);
-                return;
-            }
-            if (meta.value?.starred) {
-                found = true;
-            }
-        });
-        return found;
     }
 } // FocusController
 

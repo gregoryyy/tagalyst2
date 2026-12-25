@@ -11,6 +11,12 @@
     --ext-top-panels-top: 18px;
 }
 
+/* Our surfaces are light, also on the site's dark theme: don't inherit its text color. */
+#tagalyst-overlay-host,
+.ext-toolbar {
+    color: #111;
+}
+
 :root:has(#conversation-header-actions) {
     --ext-top-panels-top: calc(18px + 64px);
 }
@@ -128,7 +134,8 @@
 .ext-message-length {
     font-size: 11px;
     font-weight: 600;
-    color: rgba(0, 0, 0, .65);
+    color: inherit;
+    opacity: .65;
     margin-right: .4rem;
     white-space: nowrap;
     min-width: 48px;

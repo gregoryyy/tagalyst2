@@ -507,7 +507,22 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
             await page.keyboard.up('Alt');
             await page.keyboard.up('Control');
             await until(async () => /Answer 398/.test(await page.evaluate(() => navigator.clipboard.readText())), true);
-            expect(await page.evaluate(() => navigator.clipboard.readText())).not.toContain('Answer 397');
+            const copied: string = await page.evaluate(() => navigator.clipboard.readText());
+            expect(copied).not.toContain('Answer 397');
+            expect(copied).toMatch(/^### Prompt\n/); // no number: the start of the chat is not loaded
+
+            // The star counts also after its message was unloaded.
+            await scrollTo(0.5);
+            await until(() => page.evaluate((sel: string) => !!document.querySelector(sel), a), false);
+            await sleep(300);
+            expect(await text('#ext-jump-star-next')).toBe('★↓');
+
+            // On a dark page, text on our light surfaces stays dark.
+            await page.evaluate(() => { document.body.style.color = 'rgb(255, 255, 255)'; });
+            for (const sel of ['.ext-thread-meta-name', '#ext-page-controls', '.ext-top-label']) {
+                expect(await page.evaluate(`getComputedStyle(${FIND}('${sel}')).color`)).not.toBe('rgb(255, 255, 255)');
+            }
+            expect(await page.evaluate(() => getComputedStyle(document.querySelector('.ext-message-length')!).color)).toBe('rgb(255, 255, 255)');
             expect(errors).toEqual([]);
         });
 

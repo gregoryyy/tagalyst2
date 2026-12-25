@@ -7,7 +7,7 @@ class ExportController {
      */
     copyThread(_container: HTMLElement, focusOnly: boolean) {
         try {
-            const markdown = this.buildMarkdown(threadIndex.items, focusOnly);
+            const markdown = this.buildMarkdown(threadIndex.items, focusOnly, threadIndex.complete);
             if (!markdown) {
                 Utils.notify('Nothing copied: no message is marked.');
                 return;
@@ -21,8 +21,9 @@ class ExportController {
         }
     }
 
-    /** Lists prompts with their answers; with `focusOnly`, the pairs in which a message is focused. */
-    buildMarkdown(items: IndexedMessage[], focusOnly: boolean): string {
+    /** Lists prompts with their answers; with `focusOnly`, the pairs in which a message is focused. Not
+     * `numbered` while the start of the chat is missing, as the numbers would be wrong. */
+    buildMarkdown(items: IndexedMessage[], focusOnly: boolean, numbered = true): string {
         const pairs = new Map<number, IndexedMessage[]>();
         items.forEach(item => pairs.set(item.pairIndex, [...(pairs.get(item.pairIndex) || []), item]));
         const sections: string[] = [];
@@ -33,10 +34,11 @@ class ExportController {
                 .map(item => (item.mounted ? this.messageMarkdown(item.adapter) : item.markdown ?? item.adapter.getText()))
                 .filter(Boolean)
                 .join('\n\n');
+            const number = numbered ? `${index + 1}. ` : '';
             const query = textOf(true);
             const response = textOf(false);
-            if (query) sections.push(`### ${index + 1}. Prompt\n\n${query}`);
-            if (response) sections.push(`### ${index + 1}. Response\n\n${response}`);
+            if (query) sections.push(`### ${number}Prompt\n\n${query}`);
+            if (response) sections.push(`### ${number}Response\n\n${response}`);
         });
         return sections.join('\n\n');
     }
