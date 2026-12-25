@@ -93,20 +93,9 @@ A command says what changed, not what the whole record should look like. Two tab
 
 The worker accepts commands only from the extension's own pages and its content scripts on supported sites, and it takes the site from the sender's address, not from the message.
 
-## Site adapters
+## Reading the page
 
-Everything that differs between sites goes behind one interface; storage and library never see a selector.
-
-```ts
-interface SiteAdapter {
-    site: string;
-    supports(url: URL): boolean;
-    chatId(url: URL): string | null;
-    chatUrl(chatId: string): string;
-    messages(root: ParentNode): { el: HTMLElement; role: string; messageId?: string }[];
-    // scroll container, page header, chat list, message body for export
-}
-```
+Storage and library never see a selector. `site`, `chatId`, `messageId`, role, text and link come from the page layer, see [SITES.md](SITES.md).
 
 ## Library page
 
@@ -140,11 +129,11 @@ Searching the text of all chats is a second layer: an IndexedDB owned by the ext
 
 ## Order of work
 
+The page layer comes first, see [SITES.md](SITES.md#order-of-work). Then:
+
 1. Records, worker, conversion and merging import, on ChatGPT only. Nothing changes visibly except that marks start to collect excerpts and dates.
 2. Library page. Useful with ChatGPT alone, and the test of the format.
-3. `SiteAdapter`, with ChatGPT moved behind it.
-4. Claude, then Gemini. Each needs saved pages of the real site first.
-5. Full text, if the library shows that it is needed.
+3. Full text, if the library shows that it is needed.
 
 Tests for step 1: conversion of an export from the current version, commands from two tabs to one chat, a full storage, a worker stopped in the middle, messages with changed ids and changed text, and commands from a foreign sender.
 
