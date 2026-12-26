@@ -55,7 +55,7 @@ async function sendToStore(command: { type: string } & Record<string, unknown>):
 /** What Export writes: the current records, and on request the texts of the chats. */
 async function buildExport(withTexts: boolean, texts: TextStore): Promise<Blob> {
     const data = await tagalystStorage.readAll();
-    Object.keys(data).filter(Records.isOld).forEach(key => delete data[key]);
+    Object.keys(data).filter(key => Records.isOld(key) || key === Records.ID_KEY).forEach(key => delete data[key]);
     if (!withTexts) return new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     // Written in parts: one string for all texts could exceed what the browser allows.
     const parts: string[] = [JSON.stringify(data, null, 2).replace(/\n?}$/, ''), `${Object.keys(data).length ? ',' : ''}\n  "${Records.TEXTS_KEY}": [`];

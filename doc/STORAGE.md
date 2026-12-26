@@ -8,9 +8,9 @@ Goal: one place to find everything from ChatGPT, Claude, Gemini and later sites:
 
 | Question | Decision |
 |---|---|
-| Snippets | Adjustable. The first method is 300 characters; logical and semantic chunks follow. |
+| Snippets | Adjustable: by paragraphs (default) or a number of characters. Semantic chunks may follow. |
 | What is searched | Whole chats. Ranking, filters and facets can be changed later. |
-| Sync between computers | None. An import that merges instead. |
+| Sync between computers | None. An import that merges, and a copy in a folder instead. |
 | Tag names | One set for all sites, lower case. |
 
 Two consequences run through the design. Texts are stored whole and as facts, and everything that may change (snippets, ranking, facets) is made from them. And texts are kept apart from marks: marks are the user's work and can't be recreated, texts can.
@@ -40,7 +40,8 @@ Both belong to the extension, so all sites share them. The `unlimitedStorage` pe
 snippetStrategies.chars = { split: (text, size) => [{ start: 0, end: 300 }, …] };
 ```
 
-- The setting names the method and the size: `snippetStrategy` and `snippetSize`. Options shows the size.
+- `logic` joins whole Markdown blocks (heading with its paragraph, list, table, code, formula) up to the size. `chars` cuts after a number of characters.
+- The setting names the method and the size: `snippetStrategy` and `snippetSize`. Options shows both. Installations from before 0.10 keep `chars` until it is changed there.
 - A method may return a promise, so one that asks a model fits in.
 - A mark keeps its first snippet and the name of the method that made it. When the setting changes, the worker makes all of them again from the stored texts. Marks whose text is not stored follow when their chat is next opened.
 - Snippets of whole chats, for search, are not stored. The search makes them when it needs them, or keeps an index that can be thrown away.
@@ -49,7 +50,7 @@ To add a method: an entry in the list, and its name in the setting.
 
 ## One writer
 
-The service worker (`src/worker/store.ts`) makes all changes, one after the other. Tabs and pages read directly and send commands: `mark.update`, `mark.locate`, `chat.update`, `chat.texts`, and from the extension's own pages also import and delete.
+The service worker (`src/worker/store.ts`) makes all changes, one after the other. Tabs and pages read directly and send commands: `mark.update`, `mark.locate`, `chat.update`, `chat.texts`, and from the extension's own pages also `doc.update`, import and delete.
 
 - A command says what changed, not what the result should be. Two tabs can then change the same message without losing anything.
 - Each command can be repeated without harm. Chrome may stop a worker at any time; the tab then sends the command again.
@@ -77,15 +78,42 @@ The worker converts on first start, in one write. The old keys stay for one vers
 
 Export writes both stores into one JSON file, without texts if the box in Options is cleared. Import accepts files of all versions, checks them first, and asks:
 
-- **Add to what is here**: joins chat by chat and mark by mark. Nothing is dropped; different notes are joined; of a text the newer one stays.
+- **Add to what is here**: joins chat by chat and mark by mark. Nothing is dropped; different notes are joined; of a text the newer one stays, with the earlier date of the two. The order of a document stays as it is here.
 - **Replace everything**: texts are only replaced if the file has some.
 
 A mark that was deleted on one computer comes back from the other, because the file doesn't say what was deleted.
 
+## History from a site's export file
+
+"Add ChatGPT history…" in the library reads the ZIP file from ChatGPT (Settings, Data controls, Export data), or a `conversations.json` from it. `zip.ts` and `history-import.ts` read it as a stream, chat by chat. What a chat looks like in the file is in `src/sites/history-formats.ts`, one reader per site.
+
+- It is joined like any import. Marks and newer texts stay; the dates of messages come from the file.
+- All branches of a chat are read. Only messages of the last one get a place.
+- System messages, tool output and hidden messages are left out; pictures become `[Image]`.
+- The reader follows public descriptions of the format and has not been tried with a real file.
+
+## Copy in a folder
+
+"Keep a copy in a folder…" writes the library to a folder the user chooses:
+
+```
+chats/<site>/<id>.json        chat, marks and texts, to read in again
+markdown/<site>/<title>.md    the same for people and other programs
+```
+
+- The browser's own storage stays the one that is worked with. `unlimitedStorage` already lifts its limit, so the folder is not needed for space. It is a backup, it survives removing the extension, and other programs can search it.
+- Only an open library page can write there, and only what has changed. Chrome may ask for permission again after a restart; until then nothing is copied.
+- Nothing is lost through the folder: texts deleted in the browser stay in the files. If the browser's library was emptied or replaced, nothing is written until the folder has been read in ("Join"). `__tagalyst_library_id__` ties the two together.
+- Changes made to the files by hand are only read when joining.
+
+## Documents
+
+All messages with the same tag make a document (`document-view.ts`). Title and order are stored under `doc:<tag>`; messages tagged later come at the end, in the order of their chat. It can be copied or saved as Markdown, and printed.
+
 ## Privacy
 
 - On disk, not encrypted: the text of every chat that is opened, titles and links. The setting "Keep the text of chats I open" turns this off, and "Delete texts" removes what is there.
-- Nothing leaves the computer. An exported file contains all of it.
+- Nothing leaves the computer. An exported file and the folder contain all of it, readable by every program; a folder that is synchronized by a cloud service is sent there.
 
 ## The library page
 
@@ -97,6 +125,9 @@ A mark that was deleted on one computer comes back from the other, because the f
 | `search.ts` | what matches: all words, phrases in quotes, any case; which piece of a text is shown |
 | `ranking.ts` | the order. `rankHit` turns the facts of a hit into a number, with the weights in `RANKING` |
 | `facets.ts` | the filters. A facet is an entry in `libraryFacets` with a name and a function that gives a document's values |
+| `markdown-view.ts` | how a text is drawn: Markdown, formulas (KaTeX), diagrams (Mermaid), SVG |
+| `document-view.ts` | documents from messages with one tag |
+| `sources.ts`, `zip.ts`, `history-import.ts`, `folder.ts` | reading in a history, and the folder |
 | `library.ts` | the page |
 
 - Without a query the page shows everything that is marked.
@@ -104,7 +135,7 @@ A mark that was deleted on one computer comes back from the other, because the f
 - A word that is only in the title finds the chat, not each of its messages.
 - Snippets are cut with the method from the settings; the piece with most of the words is shown.
 - Tags, notes and stars can be changed there; the changes go through the worker like all others.
-- Text from chats is shown as text, never as HTML.
+- Markdown from chats is drawn. HTML in it stays text, diagrams and SVG are shown as pictures so that no script in them can run, and pictures from the web are only links.
 
 **Without an index.** The page reads all texts when it opens and goes through them for each search. With 40,000 made-up messages (about 32 MB of text) in a headless browser a search took about 0.15 s. An index follows if this is too slow with real data.
 

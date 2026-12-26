@@ -14,6 +14,7 @@ type StoreCommand =
     | { type: 'chat.texts'; chat: ChatRef; messages: MessageFacts[] }
     | { type: 'storage.import'; data: unknown; replace: boolean }
     | { type: 'texts.import'; texts: TextRecord[]; replace: boolean }
+    | { type: 'doc.update'; label: string; value: { title?: string; order?: string[] } }
     | { type: 'storage.clear' }
     | { type: 'texts.clear' };
 
@@ -70,6 +71,7 @@ class TagalystStore {
         switch (command.type) {
             case 'storage.import': return this.importChats(command.data, command.replace);
             case 'texts.import': return this.importTexts(command.texts, command.replace);
+            case 'doc.update': return this.updateDocument(command.label, command.value);
             case 'storage.clear':
                 await this.texts.clear();
                 return tagalystStorage.replace({ [Records.SCHEMA_KEY]: Records.SCHEMA });
@@ -187,11 +189,43 @@ class TagalystStore {
             await tagalystStorage.replace({ ...other, ...chats, [Records.SCHEMA_KEY]: Records.SCHEMA });
         } else {
             const stored = await tagalystStorage.read(Object.keys(chats));
-            const merged: Record<string, ChatRecord> = {};
+            const merged: Record<string, any> = {};
             Object.entries(chats).forEach(([key, chat]) => { merged[key] = Records.mergeChats(stored[key], chat); });
+            // Documents: what is here stays.
+            const documents = Object.keys(other).filter(key => key.startsWith('doc:'));
+            const here = await tagalystStorage.read(documents);
+            documents.filter(key => !here[key]).forEach(key => { merged[key] = other[key]; });
             await tagalystStorage.write(merged);
         }
         return { chats: Object.keys(chats).length };
+    }
+
+    /** Marks from older versions have nothing but an id until their text is known. */
+    private async describeMarks(texts: TextRecord[]) {
+        const config = await this.config();
+        const records = await tagalystStorage.read(Array.from(new Set(texts.map(text => text.chat))));
+        const changed: Record<string, ChatRecord> = {};
+        for (const text of texts) {
+            const [, mark] = Records.findMark(records[text.chat], text.key) || [];
+            if (!mark || mark.snippet) continue;
+            mark.role ??= text.role;
+            mark.ordinal ??= text.ordinal;
+            if (text.hash) Object.assign(mark, { hash: text.hash, prefix: text.prefix });
+            await this.setSnippet(mark, text.text, config);
+            changed[text.chat] = records[text.chat];
+        }
+        await tagalystStorage.write(changed);
+    }
+
+    private async updateDocument(label: unknown, { title, order }: { title?: unknown; order?: unknown }) {
+        if (typeof label !== 'string' || !label) throw new Error('The label is missing');
+        await tagalystStorage.write({
+            [`doc:${label}`]: {
+                ...(typeof title === 'string' && title ? { title } : {}),
+                ...(Array.isArray(order) ? { order: order.filter(id => typeof id === 'string') } : {}),
+            },
+        });
+        return null;
     }
 
     private async importTexts(texts: TextRecord[], replace: boolean) {
@@ -200,6 +234,7 @@ class TagalystStore {
             && text.chat.startsWith(Records.PREFIX) && Number.isFinite(text.savedAt) && Number.isFinite(text.updatedAt));
         if (replace) await this.texts.clear();
         await this.texts.merge(valid);
+        await this.describeMarks(valid);
         return { texts: valid.length };
     }
 } // TagalystStore

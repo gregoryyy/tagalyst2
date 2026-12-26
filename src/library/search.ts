@@ -137,8 +137,7 @@ namespace LibrarySearch {
             ].filter(Boolean).map(line => `> ${String(line).replace(/\n/g, '\n> ')}`).join('\n>\n');
             const link = chatLink(chat);
             const parts = [`## ${LibraryDocs.titleOf(chat)}`, link && `<${link}>`, attached(chat)];
-            docs.filter(doc => doc.kind === 'message')
-                .sort((a, b) => (a.text?.ordinal ?? a.mark?.ordinal ?? 0) - (b.text?.ordinal ?? b.mark?.ordinal ?? 0))
+            LibraryDocs.inSequence(docs.filter(doc => doc.kind === 'message'))
                 .forEach(doc => {
                     const role = doc.text?.role || doc.mark?.role;
                     parts.push(`### ${role === 'user' ? 'Prompt' : role === 'assistant' ? 'Response' : 'Message'}`, attached(doc.mark || {}), LibraryDocs.bodyOf(doc));

@@ -7,11 +7,41 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import zlib from 'zlib';
 
 const ROOT = path.resolve(__dirname, '../..');
 const APP = fs.readFileSync(path.join(ROOT, 'test/fixtures/chatgpt-app.html'), 'utf8');
 const APP_2026 = fs.readFileSync(path.join(ROOT, 'test/fixtures/chatgpt-app-2026.html'), 'utf8');
 const executablePath = process.env.PUPPETEER_EXECUTABLE_PATH;
+/** A ZIP file as the sites make them. */
+const zip = (files: Record<string, string>): Buffer => {
+    const parts: Buffer[] = [];
+    const list: Buffer[] = [];
+    let offset = 0;
+    Object.entries(files).forEach(([name, content]) => {
+        const data = zlib.deflateRawSync(Buffer.from(content));
+        const head = Buffer.alloc(30);
+        head.writeUInt32LE(0x04034b50, 0);
+        head.writeUInt16LE(8, 8);
+        head.writeUInt16LE(name.length, 26);
+        const entry = Buffer.alloc(46);
+        entry.writeUInt32LE(0x02014b50, 0);
+        entry.writeUInt16LE(8, 10);
+        entry.writeUInt32LE(data.length, 20);
+        entry.writeUInt32LE(content.length, 24);
+        entry.writeUInt16LE(name.length, 28);
+        entry.writeUInt32LE(offset, 42);
+        parts.push(head, Buffer.from(name), data);
+        list.push(entry, Buffer.from(name));
+        offset += 30 + name.length + data.length;
+    });
+    const end = Buffer.alloc(22);
+    end.writeUInt32LE(0x06054b50, 0);
+    end.writeUInt16LE(Object.keys(files).length, 10);
+    end.writeUInt32LE(Buffer.concat(list).length, 12);
+    end.writeUInt32LE(offset, 16);
+    return Buffer.concat([...parts, ...list, end]);
+};
 const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
 
 (executablePath ? describe : describe.skip)('extension in Chromium', () => {
@@ -586,6 +616,144 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
         }
     });
 
+    it('adds a ChatGPT history, and keeps what the page has saved', async () => {
+        await setStorage({ '-c-alpha:a-a1': { starred: true }, '-c-old:o-a1': { tags: ['foo'] } });
+        await options.evaluate(() => (globalThis as any).chrome.runtime.sendMessage({ type: 'texts.clear' }));
+        await open('/c/alpha');
+        await until(async () => (await texts()).length, ALPHA.length, 8000);
+        const history = (id: string, messages: [string, string, string][]) => ({
+            conversation_id: id, title: `${id} from history`, create_time: 1700000000, current_node: messages[messages.length - 1][0],
+            mapping: Object.fromEntries(messages.map(([key, role, content], i) => [key, {
+                id: key, parent: messages[i - 1]?.[0] ?? null,
+                message: { id: key, author: { role }, create_time: 1700000000 + i, content: { content_type: 'text', parts: [content] } },
+            }])),
+        });
+        const file = path.join(profile, 'history.zip');
+        fs.writeFileSync(file, zip({
+            'chat.html': '<html></html>',
+            'conversations-000.json': JSON.stringify([history('alpha', [['a-u1', 'user', 'other'], ['a-a1', 'assistant', 'other']])]),
+            'conversations-001.json': JSON.stringify([history('old', [['o-u1', 'user', 'A "quoted" zebra [question'], ['o-a1', 'assistant', 'About \\(x^2\\)']]), { broken: true }]),
+        }));
+        const { library, failed, search, results } = await openLibrary();
+        try {
+            await (await library.$('#history-file')).uploadFile(file);
+            await until(() => library.$eval('#history-status', (el: Element) => el.textContent), 'Added 2 chats with 4 messages. 1 were empty or could not be read.');
+            await search('zebra');
+            await until(results, ['old#o-u1']);
+            const saved = (await texts()).filter(t => ['a-a1', 'o-a1'].includes(t.key)).map(t => [t.text, t.savedAt]);
+            expect(saved).toEqual([['Short needle answer needle paragraph 1.', 1700000001000], ['About \\(x^2\\)', 1700000001000]]);
+            expect(await mark('old', 'o-a1')).toMatchObject({ tags: ['foo'], role: 'assistant', snippet: { text: 'About \\(x^2\\)' } });
+            expect((await chat('old'))).toMatchObject({ title: 'old from history', url: 'https://chatgpt.com/c/old', promptCount: 1 });
+            expect((await chat('alpha')).title).toBe('alpha title');
+            expect(failed).toEqual([]);
+        } finally {
+            await library.close();
+        }
+    });
+
+    it('copies the library to a folder, and gets it back from there after everything was deleted', async () => {
+        const send = (command: object) => options.evaluate((c: any) => (globalThis as any).chrome.runtime.sendMessage(c), command);
+        await setStorage({ '-c-alpha:a-a1': { starred: true, note: 'keep me' } });
+        await send({ type: 'texts.clear' });
+        await open('/c/alpha');
+        await until(async () => (await texts()).length, ALPHA.length, 8000);
+        const { library, failed } = await openLibrary();
+        // The browser's private folder has the same interface, without the dialog.
+        const choose = () => library.evaluate(async () => {
+            const root = await navigator.storage.getDirectory();
+            (window as any).showDirectoryPicker = () => root.getDirectoryHandle('My chats', { create: true });
+            document.getElementById('folder')!.click();
+        });
+        const status = () => library.$eval('#folder-status', (el: Element) => el.textContent);
+        const files = () => library.evaluate(async () => {
+            const found: Record<string, string> = {};
+            const walk = async (dir: any, at: string) => {
+                for await (const entry of dir.values()) {
+                    if (entry.kind === 'directory') await walk(entry, `${at}${entry.name}/`);
+                    else found[at + entry.name] = await (await entry.getFile()).text();
+                }
+            };
+            await walk(await (await navigator.storage.getDirectory()).getDirectoryHandle('My chats'), '');
+            return found;
+        });
+        try {
+            await choose();
+            await until(status, '“My chats” is up to date (1 chat written).');
+            const before = await files();
+            expect(Object.keys(before).sort()).toEqual(['chats/chatgpt/alpha.json', 'markdown/chatgpt/alpha title (alpha).md']);
+            expect(before['markdown/chatgpt/alpha title (alpha).md']).toMatch(/^## alpha title[\s\S]*### Prompt\n\nFirst line\n  indented line[\s\S]*Note: keep me[\s\S]*Closing answer/);
+
+            // A change follows by itself.
+            await options.evaluate(() => (globalThis as any).chrome.runtime.sendMessage({
+                type: 'chat.update', chat: { key: 'chat:chatgpt:alpha' }, change: { set: { name: 'New: name' } },
+            }));
+            await until(async () => Object.keys(await files()).sort(), ['chats/chatgpt/alpha.json', 'markdown/chatgpt/New name (alpha).md'], 8000);
+
+            // Emptied: nothing in the folder may be lost, not even when the chat is opened again.
+            await page.close();
+            page = null;
+            const kept = [await chat('alpha'), await texts()];
+            await send({ type: 'storage.clear' });
+            await library.reload();
+            await until(() => library.$eval('#folder', (el: Element) => el.textContent), 'Join with “My chats”');
+            await sleep(2000);
+            expect(JSON.parse((await files())['chats/chatgpt/alpha.json']).texts).toHaveLength(ALPHA.length);
+            await library.click('#folder');
+            await until(async () => [await chat('alpha'), await texts()], kept);
+            await until(async () => /^Read 1 chats from the folder|up to date/.test(await status()), true);
+            await library.click('#forget-folder');
+            await until(() => library.$eval('#folder', (el: Element) => el.textContent), 'Keep a copy in a folder…');
+            expect(failed).toEqual([]);
+        } finally {
+            await library.close();
+        }
+    });
+
+    it('puts the messages with one label together in a document', async () => {
+        await setStorage({
+            '-c-rich:r-a1': { tags: ['report'] }, '-c-alpha:a-u2': { tags: ['report'] }, '-c-alpha:a-a1': { tags: ['report', 'x'] },
+        });
+        await options.evaluate(() => (globalThis as any).chrome.runtime.sendMessage({ type: 'texts.clear' }));
+        await open('/c/rich');
+        await until(async () => (await texts()).length, 2, 8000);
+        await page.close();
+        await open('/c/alpha');
+        await until(async () => (await texts()).length, 2 + ALPHA.length, 8000);
+        const { library, failed } = await openLibrary();
+        try {
+            await library.click('#documents');
+            const entries = () => library.$$eval('#document article', (els: HTMLElement[]) => els.map(el => el.dataset.id!.split('#')[1]));
+            const press = (i: number, label: string) => library.$$eval('#document article', (els: Element[], n: number, name: string) =>
+                (els[n].querySelector(`[aria-label^="${name}"]`) as HTMLElement).click(), i, label);
+            await until(async () => (await entries()).length, 3);
+            const start = await entries();
+            expect(start.indexOf('a-u2')).toBe(start.indexOf('a-a1') + 1); // in the order of the chat
+            await press(start.indexOf('a-u2'), 'Move up');
+            const moved = start.map((id: string) => ({ 'a-a1': 'a-u2', 'a-u2': 'a-a1' })[id] || id);
+            await until(entries, moved);
+            await library.$eval('#document-title', (el: HTMLInputElement) => { el.value = 'My report'; el.dispatchEvent(new Event('change')); });
+            await until(async () => (await storage())['doc:report']?.title, 'My report');
+            await library.evaluate(() => {
+                (navigator.clipboard as any).writeText = async (text: string) => { (window as any).copied = text; };
+                document.getElementById('document-copy')!.click();
+            });
+            const md: string = await library.evaluate(() => (window as any).copied);
+            expect(md).toMatch(/^# My report\n/);
+            expect(md).toContain('Second question\n\nShort needle answer needle paragraph 1.\n\n*Source: [alpha title](https://chatgpt.com/c/alpha)*');
+            expect(md).toContain('```mermaid');
+            await library.evaluate(() => { window.print = () => { (window as any).printed = document.querySelectorAll('#document .drawing').length; }; document.getElementById('document-print')!.click(); });
+            await until(() => library.evaluate(() => (window as any).printed), 2, 10000);
+            await press(moved.indexOf('a-a1'), 'Remove the label');
+            await until(async () => (await entries()).length, 2);
+            expect((await mark('alpha', 'a-a1')).tags).toEqual(['x']);
+            await library.click('#document-close');
+            await until(() => library.$eval('.columns', (el: HTMLElement) => el.hidden), false);
+            expect(failed).toEqual([]);
+        } finally {
+            await library.close();
+        }
+    });
+
     it('leads from the library to the message, in the open tab or a new one', async () => {
         await setStorage({ '-c-alpha:a-a3': { starred: true } });
         await options.evaluate(() => (globalThis as any).chrome.runtime.sendMessage({ type: 'texts.clear' }));
@@ -894,8 +1062,12 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
         });
 
         it('loads the whole chat before copying it, and returns to where it was', async () => {
+            // Positions must be known without the overview.
+            await setStorage({ __tagalyst_config: { overviewEnabled: false } });
             await open('/c/virtual?layout=2026&n=60');
             await until(allHaveToolbars, true);
+            // The page's title bar comes late and moves everything down.
+            await until(() => page.evaluate(() => !!document.querySelector('header')), true);
             await scrollTo(0.8);
             await sleep(500);
             const place = () => page.evaluate(() => {

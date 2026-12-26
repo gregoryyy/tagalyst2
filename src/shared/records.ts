@@ -76,6 +76,8 @@ namespace Records {
     export const PREFIX = 'chat:';
     /** In an exported file only. */
     export const TEXTS_KEY = '__tagalyst_texts__';
+    /** Ties this library to its folder; not part of a file. */
+    export const ID_KEY = '__tagalyst_library_id__';
     const OLD_THREAD = '__tagalyst_thread__';
     const OLD_MESSAGE = /^-(g-[^:]*-)?c-([^:]+):(.+)$/;
 
@@ -237,7 +239,7 @@ namespace Records {
             if (key.startsWith(PREFIX)) {
                 const record = checkRecord(key, value);
                 chats[key] = mergeChats(record, chats[key] || record);
-            } else if (!isOld(key) && key !== TEXTS_KEY) {
+            } else if (!isOld(key) && key !== TEXTS_KEY && key !== ID_KEY) {
                 other[key] = value;
             }
         });

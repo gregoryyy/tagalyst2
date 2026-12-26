@@ -44,7 +44,7 @@ Note: Tagalyst 1 was not robust in the insane ChatGPT frontend structure. This v
 3. Open `chrome://extensions` → enable **Developer mode** → **Load unpacked** → select the folder.
 
 ## Development
-- Install deps: `npm install`.
+- Install deps: `npm install`. The build copies KaTeX, markdown-it and Mermaid from there to `options/vendor/`.
 - Source of truth lives in `src/`. The emitted `.js` siblings (`content/content.js`, `options/options.js`) are what MV3 actually loads, so remember to rebuild after edits.
 - Build once: `npm run build` (runs `tsc -b` to compile both the content + options projects and rewrite the JS artifacts in-place).
 - Live edit loop: `npm run watch` to keep `tsc -b` running, then hit “Reload” on the Chrome extensions page when files update.
@@ -59,7 +59,10 @@ Note: Tagalyst 1 was not robust in the insane ChatGPT frontend structure. This v
 - `ARCH.md` tracks the ongoing refactor and the next structural steps; skim it when touching internals so new code follows the same dependency flow.
 
 ## Notes
-- **Library**: click the extension's icon, then “Open library”. It searches the text, titles, tags, notes and highlights of all chats you have opened, with filters, and leads to the message in its chat.
+- **Library**: click the extension's icon, then “Open library”. It searches the text, titles, tags, notes and highlights of all chats you have opened, with filters, and leads to the message in its chat. Formulas, Mermaid diagrams, tables and SVG are drawn.
+  - **Documents** puts all messages with the same tag together, in the order you choose, to copy, save as Markdown or print.
+  - **Add ChatGPT history…** reads the export file from ChatGPT (Settings → Data controls → Export data), so chats you have not opened are found too.
+  - **Keep a copy in a folder…** writes every chat as Markdown and JSON to a folder on your disk while the library is open.
 - All data stays on your computer: tags, notes, stars and highlights in `chrome.storage.local`, and the text of the chats you open in a database of the extension, for the search over all chats. Options can turn the texts off and delete them. See [doc/STORAGE.md](doc/STORAGE.md).
 - Marks of older versions are converted on the first start. The old data stays for one version, so you can go back; what you change after the update is not visible in the older version.
 - Whenever ChatGPT exposes `data-message-id` on a message, that id names the message in storage. If it is missing we fall back to a hash of the message text + position.

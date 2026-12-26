@@ -102,9 +102,14 @@ class TextStore {
     /** From an exported file: adds what is missing, and keeps the newer of two. */
     async merge(texts: TextRecord[]) {
         const put: TextRecord[] = [];
-        for (const text of texts) {
-            const old = await this.get(text.chat, text.key);
-            if (!old || old.updatedAt < text.updatedAt) put.push(text);
+        for (const chat of new Set(texts.map(text => text.chat))) {
+            const known = new Map((await this.ofChat(chat)).map(text => [text.key, text]));
+            texts.filter(text => text.chat === chat).forEach(text => {
+                const old = known.get(text.key);
+                if (!old || old.updatedAt < text.updatedAt) put.push(old ? { ...text, savedAt: Math.min(old.savedAt, text.savedAt) } : text);
+                // A history knows when a message was written, the page doesn't.
+                else if (text.savedAt < old.savedAt) put.push({ ...old, savedAt: text.savedAt });
+            });
         }
         await this.write(put, []);
     }

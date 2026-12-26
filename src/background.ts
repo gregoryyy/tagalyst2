@@ -73,7 +73,7 @@ declare function importScripts(...paths: string[]): void;
             task.then(value => respond({ ok: true, value }), err => respond({ ok: false, error: String(err?.message || err) }));
             return true;
         }
-        if (!/^(storage|mark|chat|texts)\./.test(message?.type)) return undefined;
+        if (!/^(storage|mark|chat|texts|doc)\./.test(message?.type)) return undefined;
         const source = sourceOf(sender);
         if (!source) return undefined;
         store.handle(message, source).then(

@@ -1,5 +1,7 @@
 /// <reference path="./search.ts" />
 /// <reference path="./markdown-view.ts" />
+/// <reference path="./document-view.ts" />
+/// <reference path="./sources.ts" />
 /// <reference path="../shared/config.ts" />
 /// <reference path="../shared/storage.ts" />
 
@@ -11,6 +13,7 @@ class LibraryPage {
     private chats: Record<string, ChatRecord> = {};
     private texts: TextRecord[] = [];
     private docs: LibraryDoc[] = [];
+    private documents: Record<string, LabelDocument> = {};
     private config: TagalystConfig = TAGALYST_DEFAULT_CONFIG;
     private choice: FacetChoice = {};
     private shown = LibraryPage.pageSize;
@@ -26,6 +29,24 @@ class LibraryPage {
     private readonly query = this.byId<HTMLInputElement>('query');
     private readonly sortBy = this.byId<HTMLSelectElement>('sort');
 
+    private readonly documentView = new DocumentView({
+        send: command => this.send(command),
+        docs: () => this.docs,
+        documents: () => this.documents,
+        removeLabel: (doc, label) => this.change(doc, { removeTags: [label] }),
+        open: doc => this.open(doc),
+        fail: err => this.fail(err),
+    }, shown => {
+        document.querySelector<HTMLElement>('.columns')!.hidden = shown;
+        if (!shown) this.search(false);
+    });
+
+    private readonly sources = new LibrarySources({
+        send: command => this.send(command),
+        content: () => ({ chats: this.chats, texts: this.texts }),
+        reload: () => { this.state = ''; return this.load(); },
+    });
+
     async start() {
         let timer = 0;
         const later = (action: () => unknown, ms: number) => { clearTimeout(timer); timer = window.setTimeout(action, ms); };
@@ -33,6 +54,7 @@ class LibraryPage {
         this.sortBy.addEventListener('change', () => this.search());
         this.byId('copy').addEventListener('click', () => this.copy());
         this.byId('more').addEventListener('click', () => { this.shown += LibraryPage.pageSize; this.render(); });
+        this.byId('documents').addEventListener('click', () => this.documentView.show(this.choice.tag?.[0]));
         this.byId('settings').addEventListener('click', () => this.api.runtime.openOptionsPage());
         document.addEventListener('keydown', evt => {
             if (evt.key !== '/' || /^(INPUT|TEXTAREA|SELECT)$/.test((evt.target as Element).tagName)) return;
@@ -44,6 +66,10 @@ class LibraryPage {
             if (area !== 'local') return;
             Object.entries(changed).forEach(([key, { newValue }]) => {
                 if (key === TAGALYST_CONFIG_STORAGE_KEY) this.config = { ...TAGALYST_DEFAULT_CONFIG, ...newValue };
+                if (key.startsWith(LabelDocuments.PREFIX)) {
+                    if (newValue) this.documents[key] = newValue;
+                    else delete this.documents[key];
+                }
                 if (!key.startsWith(Records.PREFIX)) return;
                 if (newValue) this.chats[key] = newValue;
                 else delete this.chats[key];
@@ -56,6 +82,7 @@ class LibraryPage {
             if (!document.hidden && Date.now() - this.loadedAt > 2000) this.load().catch(err => this.fail(err));
         });
         await this.load();
+        await this.sources.start();
         this.query.focus();
     }
 
@@ -78,13 +105,17 @@ class LibraryPage {
         this.state = state;
         this.config = { ...TAGALYST_DEFAULT_CONFIG, ...all[TAGALYST_CONFIG_STORAGE_KEY] };
         this.chats = Object.fromEntries(Object.entries(all).filter(([key]) => key.startsWith(Records.PREFIX)));
+        this.documents = Object.fromEntries(Object.entries(all).filter(([key]) => key.startsWith(LabelDocuments.PREFIX)));
         this.texts = texts;
         this.rebuild();
     }
 
     private rebuild() {
+        if (this.sources.isJoining) return;
         this.docs = LibraryDocs.build(this.chats, this.texts);
         this.search(false);
+        this.documentView.refresh();
+        this.sources.contentChanged();
     }
 
     private async send(command: object): Promise<any> {
@@ -94,7 +125,7 @@ class LibraryPage {
     }
 
     private search(fromStart = true) {
-        if (this.editing) return;
+        if (this.editing || this.documentView.isOpen) return;
         if (fromStart) this.shown = LibraryPage.pageSize;
         const now = Date.now();
         const query = this.query.value;

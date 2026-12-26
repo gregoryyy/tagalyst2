@@ -4,13 +4,14 @@ Also see Issues: https://github.com/gregoryyy/tagalyst2/issues
 
 Bugs / Cleanup
 - Check the 2026 page structure on the live site (icon → Save page without its text, then add the page to `test/fixtures/sites/chatgpt/`), above all the chat list, the page header and the message ids.
-- Export of a long chat covers what has been loaded; load the rest automatically.
+- Try the history import with a real export file from ChatGPT.
+- Check on the live site whether the source of a Mermaid diagram is in the page while the drawing is shown; if not, copies contain the drawing.
 
 Next
 - One library for ChatGPT, Claude and Gemini: page layer ([SITES.md](SITES.md)) and storage ([STORAGE.md](STORAGE.md)) exist, with the library page. Next are Claude and Gemini.
-- Snippets by logical and by semantic chunks ([STORAGE.md](STORAGE.md#snippets)).
+- Search by meaning, and semantic chunks ([STORAGE.md](STORAGE.md#snippets)).
+- History import for Claude and Gemini.
 - After 0.9: remove the keys of schema 2.
-- Cross-chat operations: search/export across threads, document assembly from tags/annotations. (Issues: #7, #9)
 - UI on project overviews. (Issues: #12)
 - Performance tuning under large threads; smooth scroll/navigation and highlight rendering. (Issues: #10)
 
@@ -22,6 +23,7 @@ Moonshots
 Status / Backlog
 
 Done / Current
+- Search and export across chats, documents from messages with one tag (#7, #9), history import, copy in a folder, dark theme, whole-chat export.
 - TS refactor and module split landed; services/controllers/page layer are separate; the page kind gates UI to conversation pages only.
 - Toolbar/top panels/overview ruler/highlight/keyboard wiring stable for `/c/...` threads (including project threads); overview pages skip UI.
 - Highlights + annotations reuse consistent textarea editor; tag editor saves on Enter; note editor saves on Ctrl/Cmd+Enter.

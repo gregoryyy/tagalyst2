@@ -43,7 +43,8 @@ namespace LibraryDocs {
             const [, site, chatId] = chatKey.match(/^chat:([^:]+):(.+)$/) || [];
             if (!site) return;
             const chat = chats[chatKey] || { site, chatId, marks: {} };
-            docs.push(make({ id: chatKey, kind: 'chat', chatKey, chat, time: chat.updatedAt }));
+            const time = chat.updatedAt ?? byChat.get(chatKey)?.reduce((last, text) => Math.max(last, text.savedAt), 0);
+            docs.push(make({ id: chatKey, kind: 'chat', chatKey, chat, time }));
             const ofChat = new Map((byChat.get(chatKey) || []).map(text => [text.key, text]));
             // A message can have two names; its mark goes to the one seen last.
             const marked = new Map<string, [string, Mark]>();
@@ -81,6 +82,31 @@ namespace LibraryDocs {
                 text: searchable(bodyOf(doc as LibraryDoc)),
             },
         };
+    }
+
+    /** Messages of one chat in its order, as far as it is known: by position, else after the one before. */
+    export function inSequence(docs: LibraryDoc[]): LibraryDoc[] {
+        const byKey = new Map(docs.map(doc => [doc.text?.key, doc]));
+        const places = new Map<LibraryDoc, number>();
+        const place = (from: LibraryDoc): number => {
+            const chain: LibraryDoc[] = [];
+            let at: LibraryDoc | undefined = from;
+            while (at && !places.has(at) && !chain.includes(at)) {
+                chain.push(at);
+                const known: number | undefined = at.text?.ordinal ?? at.mark?.ordinal;
+                if (known !== undefined) {
+                    places.set(at, known);
+                    chain.pop();
+                    break;
+                }
+                at = at.text?.prev ? byKey.get(at.text.prev) : undefined;
+            }
+            let last = at ? places.get(at) ?? -1 : -1;
+            chain.reverse().forEach(doc => places.set(doc, last += 1));
+            return places.get(from)!;
+        };
+        docs.forEach(place);
+        return [...docs].sort((a, b) => places.get(a)! - places.get(b)! || (a.text?.savedAt ?? 0) - (b.text?.savedAt ?? 0));
     }
 
     /**
