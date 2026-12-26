@@ -151,14 +151,12 @@ class OverviewRulerController {
 
         const bounds = this.computeBounds(container);
         const trackHeight = bounds.bottom - bounds.top;
-        // A reversed scroller grows at the top, so distances from the bottom stay valid.
         const contentHeight = scroll.height;
-        const origin = scroll.reversed ? contentHeight : 0;
+        const { origin } = scroll;
         const measured = new Map<string, number>();
         for (const item of this.index.items) {
             if (!item.mounted || !item.adapter.element.isConnected) continue;
-            const rect = item.adapter.element.getBoundingClientRect();
-            measured.set(item.key, scroll.toOffset(rect.top + rect.height / 2) - origin);
+            measured.set(item.key, scroll.offsetOf(item.adapter.element));
         }
         this.index.place(measured);
         const yOf = (offset: number) => Math.min(1, Math.max(0, (offset + origin) / contentHeight)) * trackHeight;
@@ -342,8 +340,7 @@ class OverviewRulerController {
 
     private scrollToOffset(offset: number, behavior: ScrollBehavior) {
         if (!this.scroll) return;
-        const origin = this.scroll.reversed ? this.scroll.height : 0;
-        this.scroll.scrollTo(offset + origin - this.scroll.viewport / 2, behavior);
+        this.scroll.scrollTo(offset + this.scroll.origin - this.scroll.viewport / 2, behavior);
     }
 } // OverviewRulerController
 

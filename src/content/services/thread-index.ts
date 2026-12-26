@@ -10,7 +10,7 @@ type IndexedMessage = {
     mounted: boolean;
     value: MessageValue;
     pairIndex: number;
-    /** Center of the message in px from `origin`; null until measured. */
+    /** Center of the message, as ScrollSpace.offsetOf gives it; null until measured. */
     offset: number | null;
     /** Messages may be missing between this one and the previous. */
     gapBefore: boolean;
@@ -61,6 +61,7 @@ class ThreadIndex {
     merge(messages: MountedMessage[], atStart: boolean, atEnd: boolean) {
         if (!messages.length) return;
         const known = new Map(this.items.map(item => [item.key, item]));
+        const scroll = new ScrollSpace(ScrollSpace.findScroller(messages[0].adapter.element));
         const mounted = messages.map(({ adapter, value }, i): IndexedMessage => {
             const old = known.get(adapter.key);
             return {
@@ -70,7 +71,7 @@ class ThreadIndex {
                 mounted: true,
                 value,
                 pairIndex: 0,
-                offset: old?.offset ?? null,
+                offset: old?.offset ?? scroll.offsetOf(adapter.element),
                 gapBefore: i === 0 && !!old?.gapBefore,
                 markdown: old?.markdown ?? null,
             };
@@ -83,13 +84,15 @@ class ThreadIndex {
             const last = hits[hits.length - 1];
             before = this.items.slice(0, hits[0]);
             after = this.items.slice(last + 1);
+            // New messages in front of a gap: it is now before the first of them.
+            if (before.length && !known.has(mounted[0].key)) mounted[0].gapBefore = this.items[hits[0]].gapBefore;
             // Something else now follows a message whose successor was known: an edited prompt
             // or a regenerated answer started a new branch, and the old tail is gone.
             const newTail = mounted[mounted.length - 1].key !== this.items[last].key;
             if (newTail && after.length && !after[0].gapBefore) after = [];
         } else if (this.items.length) {
             // Jumped to a part of the thread not seen before.
-            const at = this.findInsertion(messages);
+            const at = this.findInsertion(scroll.offsetOf(messages[0].adapter.element));
             before = this.items.slice(0, at);
             after = this.items.slice(at);
             mounted[0].gapBefore = before.length > 0;
@@ -137,10 +140,7 @@ class ThreadIndex {
         }
     }
 
-    private findInsertion(messages: MountedMessage[]) {
-        const top = messages[0].adapter.element.getBoundingClientRect().top;
-        const scroll = new ScrollSpace(ScrollSpace.findScroller(messages[0].adapter.element));
-        const offset = scroll.toOffset(top);
+    private findInsertion(offset: number) {
         const at = this.items.findIndex(item => (item.offset ?? 0) > offset);
         return at < 0 ? this.items.length : at;
     }
@@ -190,6 +190,18 @@ class ScrollSpace {
     get height() { return Math.max(1, this.el.scrollHeight); }
     get viewport() { return this.el.clientHeight; }
     get top() { return this.reversed ? this.height - this.viewport + this.el.scrollTop : this.el.scrollTop; }
+
+    /**
+     * Where positions count from. A reversed scroller grows at the top, so there it is the end:
+     * distances from it stay valid while more is loaded.
+     */
+    get origin() { return this.reversed ? this.height : 0; }
+
+    /** Center of an element, from `origin`. */
+    offsetOf(el: Element) {
+        const rect = el.getBoundingClientRect();
+        return this.toOffset(rect.top + rect.height / 2) - this.origin;
+    }
 
     /** Converts a viewport y (as in getBoundingClientRect) to a content position. */
     toOffset(clientY: number) {

@@ -53,6 +53,20 @@ describe('ThreadIndex', () => {
         expect(index.complete).toBe(true);
     });
 
+    it('keeps a gap when it is filled from its end, and with it the end of the chat', () => {
+        index.merge(part('u9', 'a9'), false, true);
+        index.place(new Map([['u9', 900], ['a9', 950]]));
+        index.merge(part('u1', 'a1'), true, false);
+        index.merge(part('a7', 'u8', 'a8', 'u9'), false, false);
+        expect(keys(index)).toBe('u1 a1 a7 u8 a8 u9 a9');
+        expect(index.complete).toBe(false);
+        index.merge(part('a1', 'u2', 'a2'), false, false);
+        expect(keys(index)).toBe('u1 a1 u2 a2 a7 u8 a8 u9 a9');
+        expect(index.complete).toBe(false);
+        index.merge(part('a2', 'u7', 'a7'), false, false);
+        expect(index.complete).toBe(true);
+    });
+
     it('drops the old end when a prompt is edited', () => {
         index.merge(part('u1', 'a1', 'u2', 'a2', 'u3'), true, false);
         index.merge(part('a1', 'u2x', 'a2x'), false, false);

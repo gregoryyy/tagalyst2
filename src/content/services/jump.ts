@@ -31,7 +31,7 @@ class JumpService {
                     await this.show(item.adapter.element, run);
                     return;
                 }
-                const step = item?.offset != null ? item.offset - scroll.viewport / 2 - scroll.top : this.estimate(ranks, scroll);
+                const step = item?.offset != null ? item.offset + scroll.origin - scroll.viewport / 2 - scroll.top : this.estimate(ranks, scroll);
                 // Everything is known, or the neighbours are here without it: the chat has changed.
                 if ((!item && this.index.complete) || step === null) break;
                 // At the start for a while, and still nothing.
@@ -71,14 +71,19 @@ class JumpService {
             const end = performance.now() + 5 * 60000;
             let said = performance.now();
             let waited = 0;
-            while (run === this.run && !this.index.complete && performance.now() < end && waited < 25) {
+            let last = '';
+            while (run === this.run && !this.index.complete && performance.now() < end && waited < 40) {
                 const scroll = space();
                 const first = this.index.items.find(item => item.mounted && item.adapter.element.isConnected);
-                if (!first) break;
-                // The first loaded message stays in view, so nothing between is missed.
-                const next = Math.min(scroll.toOffset(top(first.adapter.element)) - scroll.viewport * 0.8, scroll.top - scroll.viewport * 0.5);
-                waited = scroll.top <= 1 ? waited + 1 : 0;
-                scroll.scrollTo(Math.max(0, next), 'auto');
+                // The site can be slow: go on only when something new is there, else wait.
+                waited = !first || first.key === last ? waited + 1 : 0;
+                last = first?.key || '';
+                if (first && (waited === 0 || waited % 10 === 0)) {
+                    // The first loaded message stays in view, so nothing between is missed. If that brings
+                    // nothing, it is a very long one: go on inside it.
+                    const next = scroll.toOffset(top(first.adapter.element)) - scroll.viewport * 0.8;
+                    scroll.scrollTo(Math.max(0, waited ? Math.min(next, scroll.top - scroll.viewport * 0.5) : next), 'auto');
+                }
                 await this.settle(container);
                 if (performance.now() - said > 1000) {
                     said = performance.now();
