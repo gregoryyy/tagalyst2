@@ -1,6 +1,6 @@
 # Shared storage
 
-Status: implemented for ChatGPT, with the library page. It goes with [SITES.md](SITES.md).
+Status: implemented for ChatGPT, Claude and Gemini, with the library page; the history import for ChatGPT only. It goes with [SITES.md](SITES.md).
 
 Goal: one place to find everything from ChatGPT, Claude, Gemini and later sites: marks, and the text of the chats.
 

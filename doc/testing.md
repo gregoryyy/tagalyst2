@@ -28,7 +28,7 @@
 12. Content (targeted): small jsdom tests for toolbar/top-panel highlighting focus UI updates where feasible; mock MutationObserver and adapters to keep tests fast.
 
 ## Scalability tests (jsdom)
-13. Simulate large ChatGPT pages as a load test:
+13. Simulate large chats as a load test:
 - Generate a large thread fixture (50–100 fake messages with `data-message-id` and text).
 - Instantiate controllers/services with mocks (StorageService, adapters, MutationObserver) and assert they run without exceptions on the large DOM.
 - Check `FocusService/Controller` and `OverviewRulerController` behavior on big sets of messages incl. stars/tags/search subsets, `getMatches` sizes.
@@ -37,6 +37,7 @@
 ## Browser tests
 - `PUPPETEER_EXECUTABLE_PATH=<path> npm run test:e2e` builds, loads the extension into Chromium or Chrome for Testing (branded Chrome refuses unpacked extensions from the command line) and uses it with real mouse and keyboard input. Without the variable the tests are skipped.
 - `test/simulator/` simulates how a chat site loads: uneven heights that are estimated first and corrected later, unloading, older parts fetched in batches. How the page is built comes from `sites/<site>.json`, so another site needs only a new file, if it loads in the same way. There are files for ChatGPT, Claude and Gemini. `npm run simulate -- chatgpt "n=200&batch=20"` opens it with the extension; `PUPPETEER_EXECUTABLE_PATH` must name Chromium or Chrome for Testing. All text is made up and no request reaches the real site. A page saved with the icon shows what to put into the JSON file.
+- `test/e2e/extension.test.ts` covers all functions on ChatGPT's pages, `test/e2e/sites.test.ts` what differs or matters most on Claude and Gemini: finding, numbering, marking and saving messages, the title bar, long chats, questions from the library, reading chats one by one, and switching a site on.
 - `test/fixtures/chatgpt-app.html` imitates the older page structure, `chatgpt-app-2026.html` the one since autumn 2026, with unloading of distant messages. Neither contains captured content.
 - jsdom has no layout, no shadow event retargeting and no CSS highlights. Anything that depends on these is tested here.
 

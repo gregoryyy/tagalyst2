@@ -36,7 +36,7 @@ The difference between vibe coding and AI-assisted engineering is the human-led 
   - **Parallel branches:** Since the system requires response time and human review is relatively quick, two or more parallel branches can be worked on, allowing multiple AI junior coders to work in parallel.
 
 ## Quality Principles
-- **Intentional architecture:** Keep adapters/services/controllers aligned with the documented structure (see `doc/ARCH.md`), and isolate ChatGPT-specific DOM details behind adapters.
+- **Intentional architecture:** Keep adapters/services/controllers aligned with the documented structure (see `doc/ARCH.md`), and keep what is specific to a site (ChatGPT, Claude, Gemini) in `src/sites/`.
 - **Feedback integration:** Treat manual understanding of objectives and context as the key differentiator from “vibe coding”; use AI to accelerate, not to guess requirements.
 - **Validation:** Prefer fast local tests and UI checks; use fixtures and real DOM captures where possible to ground changes.
 

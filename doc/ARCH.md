@@ -1,6 +1,6 @@
 # Tagalyst 2 Architecture
 
-This document tracks the ongoing refactor from a large procedural content script into composable services that isolate ChatGPT-specific DOM details and keep extension behavior stable as the site evolves.
+Tagalyst has three parts: a content script with the tools on the pages of ChatGPT, Claude and Gemini, a service worker that alone writes to storage, and a library page over the chats of all sites. The content script is the same on every site; what differs between them is in `src/sites/` only.
 
 ## Current Shape
 
@@ -12,6 +12,8 @@ PageController (content.ts: one mount, one unmount)
  ├─ ThreadDom (scroll container, pairs)
  ├─ StorageService (reads chats, sends changes to the worker) / ConfigService
  ├─ JumpService (scrolls to a message chosen in the library)
+ ├─ AskService (puts a question from the library into a new chat's message field)
+ ├─ ReadingService (the page's part of reading chats one by one)
  ├─ ChatTextService (hands texts of the open chat to the worker)
  ├─ ThreadMetadataService + ThreadMetadataController (thread header toolbar)
  ├─ ThreadIndex (all messages seen, also unloaded ones)
@@ -27,9 +29,15 @@ PageController (content.ts: one mount, one unmount)
  ├─ SidebarLabelController (labels in chat sidebar)
  └─ ProjectListLabelController (labels in project lists)
 
-Service worker (background.ts)
- └─ TagalystStore (the only writer: chats, marks, conversion, import)
-     └─ TextStore (IndexedDB)
+Service worker (background.ts: optional sites, icon, opening chats)
+ ├─ TagalystStore (the only writer: chats, marks, conversion, import)
+ │   └─ TextStore (IndexedDB)
+ └─ ChatReader (opens a site's chats one by one)
+
+Library page (library/library.ts)
+ ├─ LibraryDocs / LibrarySearch / facets (one list over all sites, search, filters)
+ ├─ AskView, ChatsView, DocumentView (questions, statistics, documents by tag)
+ └─ LibrarySources, ReadingView (history import, copy in a folder, reading chats)
 ```
 
 ## Build & Globals
@@ -47,7 +55,7 @@ Service worker (background.ts)
 - `RenderScheduler` replaces the ad-hoc `requestRefresh` globals. It stores the active async render callback and coalesces `requestAnimationFrame` ticks so config changes, MutationObserver events, and focus toggles all reuse the same queueing mechanism.
 
 ### ThreadIndex
-- ChatGPT keeps only the messages near the viewport in the page. Each render merges them into the index, which keeps order, text, stored values and last position of the rest, without holding on to their elements.
+- The sites keep only a part of a long chat in the page: the messages near the viewport, in Claude also the last ones. Each render merges them into the index, which keeps order, text, stored values and last position of the rest, without holding on to their elements.
 - `complete` is false while the start of the chat or a part in between has not been seen. Numbers and exact counts depend on it.
 - `ScrollSpace` hides whether the scroller runs forward or, as in the 2026 structure, in reverse with negative `scrollTop`.
 
@@ -115,5 +123,5 @@ The content script is modular; `content.ts` orchestrates services/controllers/ad
 - Controllers sometimes carry state and DOM knowledge; push state into services with clear contracts and keep controllers thin.
 - `ThemeService` and `PanelRoom` (`services/appearance.ts`) follow the page's light or dark theme and make room for the panels in narrow windows.
 - The library page searches without an index; see [STORAGE.md](STORAGE.md#the-library-page).
-- The 2026 page structure is implemented from reports, not from the live site. In particular, some reports say that the chat list no longer consists of links; then labels go by the title a chat had when it was last open, and chats with the same title get none.
-- Testing gaps: the browser tests run on synthetic pages; a sanitized capture of the live page is missing.
+- The sites change their pages without notice. The page layer was checked with pages of all three saved in December 2026 (`test/captures/`, text replaced by filler); [SITES.md](SITES.md) says what is not known yet.
+- Testing gaps: the browser tests run on made-up and simulated pages, not on the live sites.
