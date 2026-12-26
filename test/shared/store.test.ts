@@ -84,7 +84,7 @@ describe('TagalystStore', () => {
         await tagalystStorage.write({ '-c-1:a': { starred: true } });
         const save = (messages: any[]) => store.handle({ type: 'chat.texts', chat: { chatId: '1' }, messages }, PAGE);
         await save([{ ...message('a'), ordinal: 4 }, message('b')]);
-        expect(await marks()).toMatchObject([{ keys: ['a'], role: 'assistant', ordinal: 4, snippet: { text: LONG, by: 'chars:300' } }]);
+        expect(await marks()).toMatchObject([{ keys: ['a'], role: 'assistant', ordinal: 4, snippet: { text: LONG, by: 'logic:300' } }]);
         expect(Object.keys(texts.saved)).toEqual([`${KEY}|a`, `${KEY}|b`]);
         await tagalystStorage.write({ [TAGALYST_CONFIG_STORAGE_KEY]: { keepTexts: false } });
         await save([message('c')]);
@@ -98,7 +98,7 @@ describe('TagalystStore', () => {
         expect((await marks())[0].snippet.text.length).toBeGreaterThan(240);
         await tagalystStorage.write({ [TAGALYST_CONFIG_STORAGE_KEY]: { snippetSize: 60 } });
         await store.refreshSnippets();
-        expect((await marks())[0].snippet).toEqual({ text: long.slice(0, 60).replace(/\s+\S*$/, ''), by: 'chars:60' });
+        expect((await marks())[0].snippet).toEqual({ text: long.slice(0, 60).replace(/\s+\S*$/, ''), by: 'logic:60' });
     });
 
     it('imports by adding or by replacing', async () => {

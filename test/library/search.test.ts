@@ -50,6 +50,13 @@ describe('search', () => {
         expect(find(chat(), texts, '.*')).toEqual([]);
     });
 
+    it('finds what Markdown writes with a backslash, and nothing in the source of drawings', () => {
+        const texts = [text('a', 'the snake\\_case name'), text('b', 'see\n\n```svg\n<svg viewBox="0">\n```\n\nafter')];
+        expect(find(chat(), texts, 'snake_case')).toEqual(['a']);
+        expect(find(chat(), texts, 'viewbox')).toEqual([]);
+        expect(find(chat(), texts, 'after')).toEqual(['b']);
+    });
+
     it('finds the chat by its title, and a message with the help of it', () => {
         const texts = [text('a', 'about roses'), text('b', 'about cars')];
         expect(find(chat(), texts, 'garden')).toEqual([CHAT]);
@@ -120,7 +127,6 @@ describe('results', () => {
         expect(cut.text).toContain('needle');
         expect(cut.text.length).toBeLessThanOrEqual(40);
         expect([cut.before, cut.after]).toEqual([true, true]);
-        expect(cut.marks.map((s: any) => cut.text.slice(s.start, s.end))).toEqual(['needle']);
         snippetStrategies.halves = { split: async (t: string) => [{ start: 0, end: t.length / 2 }, { start: t.length / 2, end: t.length }] };
         try {
             expect((await LibrarySearch.excerpt(doc('aaaa here'), 'here', { snippetStrategy: 'halves', snippetSize: 1 })).text).toContain('here');

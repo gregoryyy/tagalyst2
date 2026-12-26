@@ -174,7 +174,8 @@ class TagalystStore {
 
     private async setSnippet(mark: Mark, text: string, config: TagalystConfig) {
         const [first] = await splitSnippets(text, config);
-        const snippet = { text: first ? text.slice(first.start, first.end) : '', by: snippetMethod(config) };
+        // A drawing can be one very long piece.
+        const snippet = { text: first ? text.slice(first.start, Math.min(first.end, first.start + 4000)) : '', by: snippetMethod(config) };
         if (JSON.stringify(snippet) === JSON.stringify(mark.snippet)) return false;
         mark.snippet = snippet;
         return true;

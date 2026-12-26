@@ -9,6 +9,7 @@ type SnippetSpan = { start: number; end: number };
  * its time: a strategy that asks a model returns a promise.
  */
 type SnippetStrategy = {
+    label: string;
     split(text: string, size: number): SnippetSpan[] | Promise<SnippetSpan[]>;
 };
 
@@ -17,6 +18,7 @@ type SnippetConfig = Pick<TagalystConfig, 'snippetStrategy' | 'snippetSize'>;
 const snippetStrategies: Record<string, SnippetStrategy> = {
     /** Pieces of at most `size` characters, cut between words where possible. */
     chars: {
+        label: 'By length',
         split(text, size) {
             const spans: SnippetSpan[] = [];
             let start = 0;
@@ -35,7 +37,75 @@ const snippetStrategies: Record<string, SnippetStrategy> = {
             return spans;
         },
     },
+    /** Whole paragraphs, lists, tables, code blocks and formulas, up to `size` characters together. */
+    logic: {
+        label: 'By paragraphs, lists and code blocks',
+        split(text, size) {
+            const spans: SnippetSpan[] = [];
+            let open: SnippetSpan | null = null;
+            let afterHeading = false;
+            const close = () => { if (open) spans.push(open); open = null; };
+            markdownBlocks(text).forEach(({ kind, start, end }) => {
+                // A heading belongs to what follows it.
+                if (open && (kind === 'heading' ? !afterHeading : end - open.start > size && !afterHeading)) close();
+                afterHeading = kind === 'heading';
+                if (kind === 'text' && end - start > size * 1.5) {
+                    const parts = (snippetStrategies.chars.split(text.slice(start, end), size) as SnippetSpan[])
+                        .map(part => ({ start: part.start + start, end: part.end + start }));
+                    if (open) parts[0].start = (open as SnippetSpan).start;
+                    open = null;
+                    spans.push(...parts);
+                    return;
+                }
+                if (open) open.end = end;
+                else open = { start, end };
+            });
+            close();
+            return spans;
+        },
+    },
 };
+
+type MarkdownBlock = SnippetSpan & { kind: 'heading' | 'text' | 'whole' };
+
+/** The blocks of a Markdown text. `whole`: cutting it would break it, like code or a table. */
+function markdownBlocks(text: string): MarkdownBlock[] {
+    const blocks: MarkdownBlock[] = [];
+    let current: MarkdownBlock | null = null;
+    let fence = '';
+    let at = 0;
+    for (const line of text.split('\n')) {
+        const start = at;
+        const end = start + line.length;
+        at = end + 1;
+        const add = (kind: MarkdownBlock['kind']) => {
+            if (current?.kind === kind && kind !== 'heading') current.end = end;
+            else blocks.push(current = { kind, start, end });
+        };
+        const trimmed = line.trim();
+        if (fence) {
+            current!.end = end;
+            if (fence[0] === '`' || fence[0] === '~' ? trimmed.startsWith(fence) && !trimmed.slice(fence.length).trim().replace(/[`~]/g, '') : trimmed.endsWith(fence)) {
+                fence = '';
+                current = null;
+            }
+            continue;
+        }
+        const code = trimmed.match(/^(`{3,}|~{3,})/)?.[1];
+        const math = !code && (trimmed.startsWith('$$') ? '$$' : trimmed.startsWith('\\[') ? '\\]' : '');
+        if (code || (math && !(trimmed.length > 3 && trimmed.endsWith(math)))) {
+            fence = code || math as string;
+            blocks.push(current = { kind: 'whole', start, end });
+        } else if (!trimmed) {
+            current = null;
+        } else if (/^#{1,6}\s/.test(trimmed)) {
+            add('heading');
+        } else {
+            add(math || trimmed.startsWith('|') ? 'whole' : 'text');
+        }
+    }
+    return blocks;
+}
 
 /** Names the way a snippet was made, to see when it is out of date. */
 const snippetMethod = ({ snippetStrategy, snippetSize }: SnippetConfig) => `${snippetStrategy}:${snippetSize}`;

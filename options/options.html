@@ -58,6 +58,10 @@
                 <input type="checkbox" id="keep-texts">
             </label>
             <label class="storage-row">
+                <span>Cut texts into snippets</span>
+                <select id="snippet-strategy"></select>
+            </label>
+            <label class="storage-row">
                 <span>Length of a snippet, in characters</span>
                 <input type="number" id="snippet-size" min="50" max="5000" step="50">
             </label>
@@ -101,6 +105,7 @@
     <script src="shared/storage.js"></script>
     <script src="sites/hosts.js"></script>
     <script src="shared/records.js"></script>
+    <script src="shared/snippets.js"></script>
     <script src="worker/text-store.js"></script>
     <script src="shared/globals.js"></script>
     <script src="options.js"></script>

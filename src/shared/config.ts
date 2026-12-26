@@ -17,7 +17,7 @@ const TAGALYST_DEFAULT_CONFIG = {
     /** Keep the text of the chats that are opened, to search them. */
     keepTexts: true,
     /** How texts are cut into snippets: a name in `snippetStrategies`, and its size. */
-    snippetStrategy: 'chars',
+    snippetStrategy: 'logic',
     snippetSize: 300,
 };
 

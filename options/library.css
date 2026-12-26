@@ -53,7 +53,28 @@ h2 { margin: 0; font-size: 16px; }
 h2 .open { padding: 0; border: 0; background: none; color: var(--link); font-weight: 600; text-align: left; white-space: normal; overflow-wrap: anywhere; }
 h2 .open:hover { background: none; text-decoration: underline; }
 .info { margin: 0 0 6px; font-size: 13px; color: var(--muted); }
-.body { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.body { overflow-wrap: anywhere; }
+.body.excerpt { max-height: 340px; overflow: hidden; }
+.body.before::before, .body.after::after { content: '…'; color: var(--muted); }
+.text.plain { white-space: pre-wrap; }
+.text > :first-child { margin-top: 0; }
+.text > :last-child { margin-bottom: 0; }
+.text p, .text ul, .text ol, .text blockquote, .text pre, .text table { margin: 8px 0; }
+.text h1, .text h2, .text h3, .text h4, .text h5, .text h6 { margin: 12px 0 6px; font-size: 15px; }
+.text h1 { font-size: 18px; }
+.text h2 { font-size: 16px; }
+.text a { color: var(--link); }
+.text code { padding: 1px 4px; border-radius: 4px; background: var(--note); font: 13px/1.5 ui-monospace, monospace; }
+.text pre { padding: 10px 12px; border-radius: 8px; background: var(--note); overflow-x: auto; }
+.text pre code { padding: 0; background: none; }
+.text table { display: block; border-collapse: collapse; overflow-x: auto; }
+.text th, .text td { padding: 4px 10px; border: 1px solid var(--line); text-align: left; }
+.text blockquote { padding-left: 12px; border-left: 3px solid var(--line); color: var(--muted); }
+.text .math[data-display="true"] { display: block; overflow-x: auto; overflow-y: hidden; }
+/* Drawings are made for a light page. */
+.drawing { display: block; max-width: 100%; height: auto; margin: 8px 0; border-radius: 8px; }
+.drawing:not([title]) { background: #fff; }
+.drawing[title] { cursor: pointer; }
 mark { background: var(--found); color: inherit; border-radius: 2px; }
 .attached { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; font-size: 14px; }
 .tag { padding: 0 8px; border-radius: 10px; background: var(--soft); }

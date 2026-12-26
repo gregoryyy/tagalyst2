@@ -341,6 +341,24 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
         expect(md.match(/<svg/g)).toHaveLength(1);
         await until(async () => (await texts()).find(t => t.key === 'r-a1')?.text === md.split('### 1. Response\n\n')[1], true, 8000);
         expect(errors).toEqual([]);
+
+        const { library, failed, search, results, press } = await openLibrary();
+        try {
+            const card = (selector: string) => library.$$eval(`[data-id="chat:chatgpt:rich#r-a1"] ${selector}`, (els: Element[]) => els.length);
+            await search('snake_case');
+            await until(results, ['rich#r-a1']);
+            await until(() => card('.katex'), 2);
+            expect(await card('mark')).toBe(1);
+            await press('rich#r-a1', 'Show all');
+            await until(() => card('.katex'), 2);
+            await until(() => library.$$eval('.drawing', (els: HTMLImageElement[]) => els.map(el => [el.alt, el.complete && el.naturalWidth > 50])), [['Start, End', true], ['Only drawn', true]], 15000);
+            // The source of a drawing is not text.
+            await search('viewBox');
+            await until(results, []);
+            expect(failed).toEqual([]);
+        } finally {
+            await library.close();
+        }
     });
 
     it('follows the dark theme, and makes room for the panels in narrow windows', async () => {
@@ -457,7 +475,7 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
         expect(ALPHA.map(key => saved.get(key).prev)).toEqual([null, ...ALPHA.slice(0, -1)]);
         expect(saved.get('a-u1')).toMatchObject({ chat: 'chat:chatgpt:alpha', role: 'user', lasting: true, text: 'First line\n  indented line\nneedle' });
         expect(saved.get('a-a2').text).toContain('paragraph 1.\n\nLong answer paragraph 2.');
-        expect(await mark('alpha', 'a-a1')).toMatchObject({ role: 'assistant', ordinal: 1, snippet: { text: 'Short needle answer needle paragraph 1.', by: 'chars:300' } });
+        expect(await mark('alpha', 'a-a1')).toMatchObject({ role: 'assistant', ordinal: 1, snippet: { text: 'Short needle answer needle paragraph 1.', by: 'logic:300' } });
         expect((await chat('alpha')).url).toBe('https://chatgpt.com/c/alpha');
 
         // Opening it again writes nothing; a shorter snippet is made from the saved text.
@@ -471,7 +489,7 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
             input.value = '50';
             input.dispatchEvent(new Event('change'));
         });
-        await until(async () => (await mark('alpha', 'a-a1')).snippet.by, 'chars:50');
+        await until(async () => (await mark('alpha', 'a-a1')).snippet.by, 'logic:50');
         expect(errors).toEqual([]);
     });
 

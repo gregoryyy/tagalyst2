@@ -1,6 +1,7 @@
 /// <reference path="./shared/config.ts" />
 /// <reference path="./shared/storage.ts" />
 /// <reference path="./shared/records.ts" />
+/// <reference path="./shared/snippets.ts" />
 /// <reference path="./worker/text-store.ts" />
 
 /**
@@ -332,6 +333,12 @@ class OptionsController {
 
     private bindLibraryEvents() {
         const keep = document.getElementById('keep-texts') as HTMLInputElement | null;
+        const strategy = document.getElementById('snippet-strategy') as HTMLSelectElement | null;
+        strategy?.append(...Object.entries(snippetStrategies).map(([name, { label }]) => new Option(label, name)));
+        strategy?.addEventListener('change', async () => {
+            await saveConfig({ snippetStrategy: strategy.value });
+            setStatus(this.statusEl, 'Saved');
+        });
         const size = document.getElementById('snippet-size') as HTMLInputElement | null;
         keep?.addEventListener('change', async () => {
             await saveConfig({ keepTexts: keep.checked });
@@ -366,6 +373,8 @@ class OptionsController {
         const size = document.getElementById('snippet-size') as HTMLInputElement | null;
         if (keep) keep.checked = cfg.keepTexts !== false;
         if (size) size.value = String(cfg.snippetSize);
+        const strategy = document.getElementById('snippet-strategy') as HTMLSelectElement | null;
+        if (strategy) strategy.value = cfg.snippetStrategy;
     }
 
     private resetDeleteButton() {

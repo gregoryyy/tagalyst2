@@ -1,4 +1,5 @@
 /// <reference path="./search.ts" />
+/// <reference path="./markdown-view.ts" />
 /// <reference path="../shared/config.ts" />
 /// <reference path="../shared/storage.ts" />
 
@@ -165,42 +166,37 @@ class LibraryPage {
         return el;
     }
 
-    /** Text with the words of the query marked. Never HTML: it comes from web pages. */
-    private marked(text: string, spans: SnippetSpan[]) {
-        const parts: Array<string | HTMLElement> = [];
-        let at = 0;
-        spans.forEach(({ start, end }) => {
-            parts.push(text.slice(at, start), this.make('mark', text.slice(start, end)));
-            at = end;
-        });
-        return [...parts, text.slice(at)];
-    }
-
     private async card(doc: LibraryDoc, query: string, terms: string[]) {
         const { chat } = doc;
         const value = LibraryDocs.valueOf(doc);
         const card = this.make('article');
         card.dataset.id = doc.id;
-        const mark = (text: string) => this.marked(text, LibrarySearch.findAll(text, terms));
+        const mark = (text: string) => LibrarySearch.highlight(text, LibrarySearch.findAll(text, terms));
 
         const head = this.make('h2');
         const open = this.make('button', '', 'open');
         open.append(...mark(LibraryDocs.titleOf(chat)));
         open.addEventListener('click', () => this.open(doc).catch(err => this.fail(err)));
         head.append(open);
-        const role = doc.kind === 'chat' ? 'Chat' : { user: 'Prompt', assistant: 'Answer' }[doc.text?.role || doc.mark?.role || ''] || 'Message';
-        const info = [role, SITES[chat.site]?.label || chat.site, chat.project, doc.time && new Date(doc.time).toLocaleDateString()];
+        const kind = doc.kind === 'chat' ? 'Chat' : { user: 'Prompt', assistant: 'Answer' }[doc.text?.role || doc.mark?.role || ''] || 'Message';
+        const info = [kind, SITES[chat.site]?.label || chat.site, chat.project, doc.time && new Date(doc.time).toLocaleDateString()];
         card.append(head, this.make('p', info.filter(Boolean).join(' · '), 'info'));
 
-        const body = this.make('p', '', 'body');
+        const body = this.make('div', '', 'body');
+        const text = this.make('div', '', 'text');
+        const role = doc.text?.role || doc.mark?.role || '';
+        body.append(text);
         const fill = async () => {
-            const { text, before, after, marks } = await LibrarySearch.excerpt(doc, query, this.config);
-            body.replaceChildren(before ? '… ' : '', ...this.marked(text, marks), after ? ' …' : '');
-            return before || after;
+            const part = await LibrarySearch.excerpt(doc, query, this.config);
+            MarkdownView.render(text, part.text, role, terms);
+            body.classList.add('excerpt');
+            body.classList.toggle('before', part.before);
+            body.classList.toggle('after', part.after);
+            return part.before || part.after || part.text.length > 1200;
         };
         const cut = doc.kind === 'message' && await fill();
         if (doc.kind === 'message') {
-            if (!LibraryDocs.bodyOf(doc)) body.textContent = 'The text is not known yet. Open the chat once to fetch it.';
+            if (!LibraryDocs.bodyOf(doc)) text.textContent = 'The text is not known yet. Open the chat once to fetch it.';
             card.append(body);
         }
 
@@ -231,8 +227,12 @@ class LibraryPage {
             action('Show all', async button => {
                 whole = !whole;
                 button.textContent = whole ? 'Show less' : 'Show all';
-                if (whole) body.replaceChildren(...mark(LibraryDocs.bodyOf(doc)));
-                else await fill();
+                if (whole) {
+                    body.className = 'body';
+                    MarkdownView.render(text, LibraryDocs.bodyOf(doc), role, terms);
+                } else {
+                    await fill();
+                }
             });
         }
         if (!Records.isEmpty(value)) {

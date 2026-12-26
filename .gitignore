@@ -10,6 +10,7 @@ coverage/
 .jest/
 # remove js
 options/*.js
+options/vendor/
 options/**/*.js
 content/*.js
 content/**/*.js

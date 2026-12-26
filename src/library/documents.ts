@@ -60,6 +60,13 @@ namespace LibraryDocs {
         return docs;
     }
 
+    /** The source of drawings is no text to be found. Positions stay. */
+    export function searchable(text: string) {
+        const blank = (part: string) => ' '.repeat(part.length);
+        const cleaned = text.includes('```svg') ? text.replace(/^(`{3,})svg\n[\s\S]*?^\1/gm, blank) : text;
+        return fold(cleaned.includes('](data:') ? cleaned.replace(/\]\(data:[^)]*\)/g, blank) : cleaned);
+    }
+
     function make(doc: Omit<LibraryDoc, 'fields'>): LibraryDoc {
         const { chat } = doc;
         const value = valueOf(doc as LibraryDoc);
@@ -71,7 +78,7 @@ namespace LibraryDocs {
                 tags: (value.tags || []).join('\n'),
                 note: fold(value.note || ''),
                 highlights: fold((value.highlights || []).map(h => `${h.text || ''}\n${h.annotation || ''}`).join('\n')),
-                text: fold(bodyOf(doc as LibraryDoc)),
+                text: searchable(bodyOf(doc as LibraryDoc)),
             },
         };
     }

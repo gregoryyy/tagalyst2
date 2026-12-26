@@ -19,6 +19,10 @@ namespace LibrarySearch {
         return Array.from(new Set(terms.filter(Boolean)));
     }
 
+    /** In Markdown some characters have a backslash in front. */
+    const escaped = (term: string) => term.replace(/([\\`*_{}[\]$])/g, '\\$1');
+    const inText = (text: string, term: string) => count(text, term) || (escaped(term) !== term ? count(text, escaped(term)) : 0);
+
     function count(text: string, term: string) {
         let n = 0;
         for (let at = text.indexOf(term); at >= 0 && n < 20; at = text.indexOf(term, at + term.length)) n++;
@@ -39,7 +43,7 @@ namespace LibrarySearch {
             for (const term of terms) {
                 const found: HitFacts['counts'][number] = {};
                 for (const field of [...OWN, ...OF_CHAT]) {
-                    const n = count(doc.fields[field], term);
+                    const n = field === 'text' ? inText(doc.fields.text, term) : count(doc.fields[field], term);
                     if (!n) continue;
                     found[field] = n;
                     own ||= doc.kind === 'chat' || OWN.includes(field);
@@ -75,7 +79,7 @@ namespace LibrarySearch {
             .sort((a, b) => place(a.value) - place(b.value) || b.count - a.count || a.value.localeCompare(b.value));
     }
 
-    /** The snippet that has most of the query, and where its words are in it. */
+    /** The snippet that has most of the query. */
     export async function excerpt(doc: LibraryDoc, query: string, config: SnippetConfig) {
         const body = LibraryDocs.bodyOf(doc);
         const terms = parse(query);
@@ -84,11 +88,11 @@ namespace LibrarySearch {
         let most = 0;
         spans.forEach(span => {
             const part = doc.fields.text.slice(span.start, span.end);
-            const found = terms.filter(term => part.includes(term)).length;
+            const found = terms.filter(term => inText(part, term)).length;
             if (found > most) [best, most] = [span, found];
         });
         const text = body.slice(best.start, best.end);
-        return { text, before: best.start > 0, after: best.end < body.trimEnd().length, marks: findAll(text, terms) };
+        return { text, before: best.start > 0, after: best.end < body.trimEnd().length };
     }
 
     /** Positions of the words, without overlaps. */
@@ -105,6 +109,18 @@ namespace LibrarySearch {
             else joined.push({ ...span });
             return joined;
         }, []);
+    }
+
+    export function highlight(text: string, spans: SnippetSpan[]) {
+        const parts: Array<string | HTMLElement> = [];
+        let at = 0;
+        spans.forEach(({ start, end }) => {
+            const mark = document.createElement('mark');
+            mark.textContent = text.slice(start, end);
+            parts.push(text.slice(at, start), mark);
+            at = end;
+        });
+        return [...parts, text.slice(at)];
     }
 
     /** The results as Markdown, chat by chat, with whole messages. */
