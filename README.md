@@ -68,7 +68,8 @@ Shortcuts for navigation, collapse, copy, search and star are in `content/keymap
 Click the extension's icon, then “Open library”. It has the chats of all sites you use with Tagalyst.
 
 - **Search** goes through the text, titles, tags, notes and highlights of all saved chats, with filters, and leads to the message in its chat. All words must be in a message. Formulas, Mermaid diagrams, tables and SVG are drawn.
-- **Ask AI** opens a new chat at ChatGPT, Claude or Gemini in your own account, with your question, excerpts that have words of it, and the list of your chats (title, month, start of the first prompt), so that the AI can also find those that use other words. The excerpts can come from chats of all sites, whichever one you ask. You check it and press send; nothing is sent before that.
+- **Search by meaning** also finds what says the same in other words or in another language, such as “why is my loaf so heavy” for an answer about dense bread. It is off at first: **Index** downloads the language model for it once (135 MB, from huggingface.co). It runs on your computer. The results come below those that have the words, and Ask AI uses it to choose excerpts.
+- **Ask AI** opens a new chat at ChatGPT, Claude or Gemini in your own account, with your question, excerpts that fit it, and the list of your chats (title, month, start of the first prompt), so that the AI can also find those that use other words. The excerpts can come from chats of all sites, whichever one you ask. You check it and press send; nothing is sent before that.
 - **Index** shows for each site which chats Tagalyst knows and can search, and lists all chats with their statistics: prompts, words, pieces of code, formulas, drawings.
 - **Documents** puts all messages with the same tag together, in the order you choose, to copy, save as Markdown or print.
 
@@ -82,7 +83,7 @@ Click the extension's icon, then “Open library”. It has the chats of all sit
 
 ## Your data
 
-- Tags, notes, stars and highlights are in `chrome.storage.local`, the texts of chats in a database of the extension. Options can export, import and delete all of it, and turn saving texts off. The details are in [doc/STORAGE.md](doc/STORAGE.md).
+- Tags, notes, stars and highlights are in `chrome.storage.local`, the texts of chats in a database of the extension. Options can export, import and delete all of it, and turn saving texts off. The model for the search by meaning can be deleted under Index in the library. The details are in [doc/STORAGE.md](doc/STORAGE.md).
 - Marks of older versions are converted on the first start. The old data stays for one version, so you can go back; what you change after the update is not visible in the older version.
 - For a report about a page that does not work, a click on the icon copies the page's structure, or saves the page with all text replaced by filler. That also works on sites Tagalyst does not support. Nothing is sent; look the result over before you pass it on.
 

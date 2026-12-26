@@ -8,6 +8,8 @@ type AskPage = {
     /** Applies the filters beside. */
     filter(hits: LibraryHit[]): LibraryHit[];
     showFilters(hits: LibraryHit[]): void;
+    /** What is close to the question in meaning; null while that is off. */
+    near(question: string): Promise<NearHit[] | null>;
     fail(err: unknown): void;
 };
 
@@ -32,6 +34,7 @@ class AskView {
     /** What the user has checked or unchecked for this question. */
     private readonly byUser = new Map<string, boolean>();
     private asked = '';
+    private byMeaning = false;
     private shown = '';
     private run = 0;
 
@@ -112,7 +115,10 @@ class AskView {
         const run = ++this.run;
         try {
             const question = this.question.value.trim();
-            const found = LibraryAsk.find(this.page.docs(), question, Date.now());
+            const near = await this.page.near(question).catch(err => { this.page.fail(err); return null; });
+            if (run !== this.run) return;
+            const byWords = LibraryAsk.find(this.page.docs(), question, Date.now());
+            const found = near ? LibraryAsk.blend(this.page.docs(), byWords, near) : byWords;
             this.page.showFilters(found);
             const hits = this.page.filter(found);
             const sources = await LibraryAsk.sources(this.page.docs(), hits, question);
@@ -122,6 +128,7 @@ class AskView {
                 this.status.textContent = '';
             }
             this.asked = question;
+            this.byMeaning = !!near;
             this.sources = sources;
             let room = Number(this.size.value);
             this.chats = LibraryAsk.listChats(this.page.filter(this.page.docs().map(doc => ({ doc, score: 0 }))).map(({ doc }) => doc), hits, room / 2);
@@ -145,7 +152,7 @@ class AskView {
     }
 
     private text() {
-        return LibraryAsk.message(this.asked, this.sources.filter(({ doc }) => this.chosen.has(doc.id)), this.withChats.checked ? this.chats : null);
+        return LibraryAsk.message(this.asked, this.sources.filter(({ doc }) => this.chosen.has(doc.id)), this.withChats.checked ? this.chats : null, this.byMeaning);
     }
 
     private summary() {
@@ -157,8 +164,8 @@ class AskView {
         document.getElementById('ask-chats-label')!.textContent = `The list of my chats (${count}: title, month, start of the first prompt), `
             + `so that ${label} also finds those that use other words`;
         this.count.textContent = !this.asked ? ''
-            : !this.sources.length ? `No message has a word of the question. ${this.withChats.checked ? `${label} can still look through the list of chats.` : ''}`
-            : `${n} of ${this.sources.length} excerpts with words of the question. ${this.text().length.toLocaleString()} characters in all.`;
+            : !this.sources.length ? `${this.byMeaning ? 'No message fits the question.' : 'No message has a word of the question.'} ${this.withChats.checked ? `${label} can still look through the list of chats.` : ''}`
+            : `${n} of ${this.sources.length} excerpts that ${this.byMeaning ? 'fit the question by words or meaning' : 'have words of the question'}. ${this.text().length.toLocaleString()} characters in all.`;
     }
 
     private entry(source: AskSource) {

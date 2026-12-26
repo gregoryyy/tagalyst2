@@ -5,6 +5,7 @@
 /// <reference path="./ask-view.ts" />
 /// <reference path="./chats-view.ts" />
 /// <reference path="./reading-view.ts" />
+/// <reference path="./meaning-view.ts" />
 /// <reference path="../shared/config.ts" />
 /// <reference path="../shared/storage.ts" />
 
@@ -32,6 +33,13 @@ class LibraryPage {
     private readonly query = this.byId<HTMLInputElement>('query');
     private readonly sortBy = this.byId<HTMLSelectElement>('sort');
 
+    private readonly meaning = new MeaningView({
+        docs: () => this.docs,
+        changed: () => { this.near = null; this.showScope(); this.search(false); },
+    });
+    /** What is close in meaning to a query. */
+    private near: { query: string; hits: NearHit[] } | null = null;
+
     private readonly documentView = new DocumentView({
         send: command => this.send(command),
         docs: () => this.docs,
@@ -50,6 +58,7 @@ class LibraryPage {
         open: doc => this.open(doc),
         filter: hits => LibrarySearch.filter(hits, this.choice, Date.now()),
         showFilters: hits => this.renderFacets(hits, Date.now()),
+        near: question => this.meaning.near(question),
         fail: err => this.fail(err),
     }, shown => {
         this.byId('found').hidden = shown;
@@ -97,6 +106,10 @@ class LibraryPage {
             this.chatsView.show();
         });
         this.byId('scope-more').addEventListener('click', () => this.byId('chats-start').click());
+        this.byId('meaning-hint').querySelector('button')!.addEventListener('click', () => {
+            this.byId('chats-start').click();
+            this.byId('meaning').scrollIntoView();
+        });
         this.byId('search-start').addEventListener('click', () => {
             this.backToSearch();
             this.query.focus();
@@ -140,6 +153,8 @@ class LibraryPage {
         await this.sources.start();
         await this.readingView.start();
         this.query.focus();
+        await this.meaning.start();
+        this.showScope();
     }
 
     /** What the search goes through, and what it can't find. */
@@ -150,6 +165,7 @@ class LibraryPage {
         this.byId('scope-text').textContent = chats
             ? `Searches ${of(chats)} with ${this.texts.length.toLocaleString()} messages in the index.${titles ? ` Of ${of(titles)} more it knows only the title.` : ''}`
             : 'There are no chats in the index yet.';
+        this.byId('meaning-hint').hidden = !chats || this.meaning.isOn;
     }
 
     private backToSearch() {
@@ -197,6 +213,8 @@ class LibraryPage {
         this.search(false);
         this.documentView.refresh();
         this.sources.contentChanged();
+        this.near = null;
+        this.meaning.sync();
     }
 
     private async send(command: object): Promise<any> {
@@ -218,10 +236,26 @@ class LibraryPage {
         if (fromStart) this.shown = LibraryPage.pageSize;
         const now = Date.now();
         const query = this.query.value;
-        const hits = LibrarySearch.find(this.docs, query, now);
-        this.results = LibrarySearch.sort(LibrarySearch.filter(hits, this.choice, now), this.sortBy.value as 'relevance' | 'newest');
-        this.renderFacets(hits, now);
+        const words = LibrarySearch.find(this.docs, query, now);
+        const near = this.nearTo(query, words);
+        const order = (hits: LibraryHit[]) => LibrarySearch.sort(LibrarySearch.filter(hits, this.choice, now), this.sortBy.value as 'relevance' | 'newest');
+        this.results = [...order(words), ...order(near)];
+        this.renderFacets([...words, ...near], now);
         this.render().catch(err => this.fail(err));
+    }
+
+    /** What is close in meaning, without what has the words. It takes a moment, so it comes in later. */
+    private nearTo(query: string, words: LibraryHit[]): LibraryHit[] {
+        if (!query.trim()) return [];
+        if (this.near?.query === query) {
+            return MeaningIndex.closest(this.near.hits, new Set(words.map(({ doc }) => doc.id))).map(({ doc, score, span }) => ({ doc, score, near: span }));
+        }
+        this.meaning.near(query).then(hits => {
+            if (!hits || this.query.value !== query) return;
+            this.near = { query, hits };
+            this.search(false);
+        }, err => this.fail(err));
+        return [];
     }
 
     // Facets
@@ -264,19 +298,25 @@ class LibraryPage {
         const run = ++this.run;
         const query = this.query.value;
         const terms = LibrarySearch.parse(query);
-        const cards = await Promise.all(this.results.slice(0, this.shown).map(({ doc }) => this.card(doc, query, terms)));
+        const cards = await Promise.all(this.results.slice(0, this.shown).map(({ doc, near }) => this.card(doc, query, near ? [] : terms, near)));
         if (run !== this.run || this.editing) return; // a later search was faster
+        const n = this.results.filter(({ near }) => !near).length;
+        const near = this.results.length - n;
+        if (near && n < cards.length) {
+            const head = this.make('div', '', 'near-head');
+            head.append(this.make('h2', 'Close in meaning'), this.make('p', `${near === 1 ? 'A message' : `${near} messages`} without all of these words, ${this.sortBy.value === 'newest' ? 'newest' : 'closest'} first.`));
+            cards.splice(n, 0, head);
+        }
         this.byId('results').replaceChildren(...cards);
-        const n = this.results.length;
-        this.byId('count').textContent = terms.length ? `${n.toLocaleString()} ${n === 1 ? 'result' : 'results'}`
+        this.byId('count').textContent = terms.length ? `${n.toLocaleString()} ${n === 1 ? 'result' : 'results'} with ${terms.length === 1 ? 'this word' : 'all of these words'}`
             : 'What you have marked';
         this.byId('count').hidden = !n && !terms.length;
-        this.byId('empty').hidden = n > 0;
+        this.byId('empty').hidden = this.results.length > 0;
         this.byId('empty').textContent = terms.length || Object.values(this.choice).some(values => values.length)
             ? 'Nothing found. All words must be in a message or in what you added to it. Only chats in the index can be found.'
             : 'Nothing marked yet. Star, tag or highlight something in a chat, and it shows up here.';
-        this.byId('more').hidden = n <= this.shown;
-        this.byId<HTMLButtonElement>('copy').disabled = !n;
+        this.byId('more').hidden = this.results.length <= this.shown;
+        this.byId<HTMLButtonElement>('copy').disabled = !this.results.length;
     }
 
     private make<K extends keyof HTMLElementTagNameMap>(tag: K, text = '', className = ''): HTMLElementTagNameMap[K] {
@@ -286,7 +326,7 @@ class LibraryPage {
         return el;
     }
 
-    private async card(doc: LibraryDoc, query: string, terms: string[]) {
+    private async card(doc: LibraryDoc, query: string, terms: string[], near?: SnippetSpan) {
         const { chat } = doc;
         const value = LibraryDocs.valueOf(doc);
         const card = this.make('article');
@@ -307,7 +347,7 @@ class LibraryPage {
         const role = doc.text?.role || doc.mark?.role || '';
         body.append(text);
         const fill = async () => {
-            const part = await LibrarySearch.excerpt(doc, query, this.config);
+            const part = await LibrarySearch.excerpt(doc, query, this.config, near);
             MarkdownView.render(text, part.text, role, terms);
             body.classList.add('excerpt');
             body.classList.toggle('before', part.before);

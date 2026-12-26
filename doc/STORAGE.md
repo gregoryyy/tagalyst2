@@ -136,7 +136,7 @@ A page may read the stored texts of its own chat (`chat.known`; the worker finds
 
 "Ask AI" in the library finds messages that may help with a question and puts them, with the question, into the message field of a new chat in the user's own account at ChatGPT, Claude or Gemini. For the last two Chrome asks for access first, if they are not switched on yet. No key is needed, and the extension never presses send.
 
-- `ask.ts` finds the excerpts. Unlike the search it takes any of the words: rare ones count more, endings and common words (English, German) are ignored, and an answer also counts for what its prompt says. It finds words, not meanings; a local model could take the place of `find` later.
+- `ask.ts` finds the excerpts. Unlike the search it takes any of the words: rare ones count more, endings and common words (English, German) are ignored, and an answer also counts for what its prompt says. It finds words, not meanings. With the search by meaning on, `blend` joins both lists by the places in them, and an answer also comes in when its prompt is close.
 - `listChats` adds the user's chats, one line each: title, month, start of the first prompt. The AI is asked to name those that fit by meaning. The list takes up to half of the room, first chats with hits, then the newest; a checkbox leaves it out. The filters of the library apply to it too.
 - A long message is cut to the pieces that fit. At most four messages come from one chat. The numbers are in `ASKING`.
 - `message` writes the text. Excerpts are numbered and have date and link, so that the answer can point to them. They are marked as quotations, and can't close their own frame.
@@ -144,10 +144,34 @@ A page may read the stored texts of its own chat (`chat.known`; the worker finds
 - The worker keeps the text in `chrome.storage.session` for the new tab only, until the page has it or the tab is closed. `src/content/services/ask.ts` types it in, behind a draft that may be there, and again if the site replaces the field while it starts.
 - A site takes questions if `newChatPath` is set in `src/sites/hosts.ts`.
 
+## Search by meaning
+
+Off until the user downloads the model in the library, under Index. `src/library/meaning.ts` says what is compared and how, `meaning-worker.ts` runs the model, `meaning-view.ts` keeps everything up to date.
+
+- **Model:** `paraphrase-multilingual-MiniLM-L12-v2` (Apache 2.0), 8 bit, 135 MB with its tokenizer, from huggingface.co in a fixed version. A file with another SHA-256 is not kept. The extension may not load code from elsewhere, so the runtime (ONNX Runtime for WebAssembly, MIT) and the tokenizer (Apache 2.0) come with it.
+- **Work:** each message is cut into pieces of about 600 characters, and the model turns each into 384 numbers. That happens while the library is open, newest messages first, with at most half of the processor's threads, and goes on the next time where it stopped. A changed text is done again.
+- **Storage:** the database `tagalyst-meaning` has the model and one record per message, 384 bytes per piece. It can be thrown away and made again, so the library page writes it itself, it is in no export, and "Delete texts" empties it too: such numbers tell something about the text.
+- **Search:** the question goes through the model and is compared with every piece. Below 0.25, or half of the best, nothing is shown; nor more than 3 messages per chat and 30 in all.
+- **Threads** need a page isolated from others (`cross_origin_embedder_policy`, `cross_origin_opener_policy` in the manifest), and WebAssembly needs `wasm-unsafe-eval`. Neither allows code from the web.
+
+Measured in December 2026 with 55 made-up questions, English and German, that share few words with the text they are about, among 50 such texts, and then with 500 paragraphs of software documentation added:
+
+| Right text among the first three | 50 texts | 550 texts |
+|---|---|---|
+| Ask AI by words | 7 | 3 |
+| By meaning, without a limit | 40 | 33 |
+| By meaning, with the limit of 0.25 | – | 31 |
+| Ask AI, both together | – | 29 |
+
+With 550 texts, the search shows the right one somewhere in its list for 35 of the 55 questions. By words alone it found none among the 50 texts, as it wants all of them. So it finds much more, but not everything, and the lists contain wrong hits. `multilingual-e5-small` was as good with short texts, worse with texts about several things (28 instead of 38 with four), and its scores do not tell whether anything fits.
+
+A piece of 1,000 characters took about 0.07 s with four threads in a cloud container.
+
 ## Privacy
 
 - On disk, not encrypted: the text of every chat that is opened, titles and links. The setting "Keep the text of chats I open" turns this off, and "Delete texts" removes what is there.
-- Nothing leaves the computer, unless the user sends a question with excerpts; then these go to the AI site. The library shows them first, and any of them can be left out. An exported file and the folder contain all of it, readable by every program; a folder that is synchronized by a cloud service is sent there.
+- The download of the language model tells huggingface.co the user's address on the internet, and nothing about the chats.
+- Nothing else leaves the computer, unless the user sends a question with excerpts; then these go to the AI site. The library shows them first, and any of them can be left out. An exported file and the folder contain all of it, readable by every program; a folder that is synchronized by a cloud service is sent there.
 
 ## The library page
 
@@ -160,6 +184,7 @@ A page may read the stored texts of its own chat (`chat.known`; the worker finds
 | `ranking.ts` | the order. `rankHit` turns the facts of a hit into a number, with the weights in `RANKING` |
 | `facets.ts` | the filters. A facet is an entry in `libraryFacets` with a name and a function that gives a document's values |
 | `markdown-view.ts` | how a text is drawn: Markdown, formulas (KaTeX), diagrams (Mermaid), SVG |
+| `meaning.ts`, `meaning-worker.ts`, `meaning-view.ts` | what is close in meaning, and the model for it |
 | `ask.ts`, `ask-view.ts` | which excerpts go with a question, and the text of the message |
 | `document-view.ts` | documents from messages with one tag |
 | `sources.ts`, `zip.ts`, `history-import.ts`, `folder.ts` | reading in a history, and the folder |

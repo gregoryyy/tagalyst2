@@ -1,5 +1,6 @@
 /// <reference path="./worker/store.ts" />
 /// <reference path="./worker/reader.ts" />
+/// <reference path="./worker/meaning-store.ts" />
 
 declare function importScripts(...paths: string[]): void;
 
@@ -8,9 +9,10 @@ declare function importScripts(...paths: string[]): void;
  */
 (() => {
     importScripts('shared/config.js', 'shared/storage.js', 'sites/hosts.js', 'shared/records.js', 'shared/snippets.js',
-        'worker/text-store.js', 'worker/store.js', 'worker/reader.js');
+        'worker/text-store.js', 'worker/meaning-store.js', 'worker/store.js', 'worker/reader.js');
     const api = (globalThis as any).chrome;
-    const store = new TagalystStore(new TextStore());
+    const meaning = new MeaningStore();
+    const store = new TagalystStore(new TextStore(), undefined, () => meaning.clearPieces());
     const reader = new ChatReader(api, store);
 
     const sourceOf = (sender: any): CommandSource | null => {

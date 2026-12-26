@@ -15,6 +15,12 @@ const copies = [
     [from('katex', 'dist/katex.min.css'), 'katex.min.css'],
     [from('mermaid', 'dist/mermaid.min.js'), 'mermaid.min.js'],
     ...['markdown-it', 'katex', 'mermaid'].map(name => [from(name, 'LICENSE'), `${name}.LICENSE.txt`]),
+    // The language model runs with these. Without the parts for the graphics card, which are twice as large.
+    ...['ort.wasm.min.mjs', 'ort-wasm-simd-threaded.mjs', 'ort-wasm-simd-threaded.wasm'].map(file => [from('onnxruntime-web', 'dist', file), file]),
+    [from('@huggingface/tokenizers', 'dist/tokenizers.min.mjs'), 'tokenizers.min.mjs'],
+    [from('@huggingface/tokenizers', 'LICENSE'), 'tokenizers.LICENSE.txt'],
+    // Its package comes without one.
+    [path.join(__dirname, 'licenses/onnxruntime-web.LICENSE.txt'), 'onnxruntime-web.LICENSE.txt'],
     // The style sheet names other formats too, for browsers that need them.
     ...fs.readdirSync(from('katex', 'dist/fonts')).filter(file => file.endsWith('.woff2'))
         .map(file => [from('katex', 'dist/fonts', file), `fonts/${file}`]),

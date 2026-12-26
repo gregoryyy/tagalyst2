@@ -98,8 +98,8 @@ mark { background: var(--found); color: inherit; border-radius: 2px; }
 #sources p:empty { display: none; }
 #scope { margin: 0 0 14px; font-size: 14px; color: var(--muted); }
 #folder-paused { margin: 0 0 14px; padding: 6px 12px; border-radius: 8px; background: var(--quote); font-size: 14px; }
-#scope-more { padding: 0; border: 0; background: none; color: var(--link); }
-#scope-more:hover { background: none; text-decoration: underline; }
+#scope-more, #meaning-hint button { padding: 0; border: 0; background: none; color: var(--link); }
+#scope-more:hover, #meaning-hint button:hover { background: none; text-decoration: underline; }
 
 #ask > label[for] { display: block; margin-bottom: 4px; font-weight: 600; }
 #ask-question { box-sizing: border-box; width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--page); resize: vertical; }
@@ -134,6 +134,10 @@ mark { background: var(--found); color: inherit; border-radius: 2px; }
 #index-sites td { vertical-align: middle; }
 #index-sites th:first-child, #index-sites td:first-child { min-width: 90px; }
 #read-status { font-size: 14px; }
+#meaning { margin: 0 0 26px; }
+#meaning-status { margin: 8px 0 0; font-size: 14px; color: var(--muted); }
+.near-head { padding: 22px 0 10px; }
+.near-head p { margin: 2px 0 0; font-size: 14px; color: var(--muted); }
 
 #document { max-width: 808px; padding: 18px 24px 60px; }
 .document-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

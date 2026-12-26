@@ -1,6 +1,6 @@
 {
   "name": "tagalyst2",
-  "version": "0.8.9",
+  "version": "0.8.10",
   "private": true,
   "scripts": {
     "clean": "rm -rf .tsbuild content/content.js content/content content/sites content/shared content/types options/*.js options/shared options/sites options/worker options/library options/vendor options/types",
@@ -25,8 +25,10 @@
     "typescript": "^5.3.3"
   },
   "dependencies": {
+    "@huggingface/tokenizers": "0.3.0",
     "katex": "0.19.2",
     "markdown-it": "14.4.0",
-    "mermaid": "13.0.0"
+    "mermaid": "13.0.0",
+    "onnxruntime-web": "1.31.1"
   }
 }

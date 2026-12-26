@@ -529,6 +529,7 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
         await send({ type: 'texts.clear' });
         await open('/c/alpha');
         await until(async () => (await texts()).length, ALPHA.length, 8000);
+        await until(async () => !!(await chat('alpha')).readAt, true); // the last thing that is saved
         const before = [await chat('alpha'), await texts()];
         const file: string = await options.evaluate(async () => {
             const g = globalThis as any;
@@ -612,6 +613,81 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
             await until(results, []);
             expect(failed).toEqual([]);
         } finally {
+            await library.close();
+        }
+    });
+
+    it('finds messages by meaning, forgets them with their texts, and keeps nothing of a wrong download', async () => {
+        const send = (command: object) => options.evaluate((c: any) => (globalThis as any).chrome.runtime.sendMessage(c), command);
+        await setStorage({ '-c-alpha:a-a1': { starred: true } });
+        await send({ type: 'texts.clear' });
+        await open('/c/alpha');
+        await until(async () => (await texts()).length, ALPHA.length, 8000);
+        const { library, failed, search, results } = await openLibrary();
+        const status = () => library.$eval('#meaning-status', (el: Element) => el.textContent);
+        const pieces = () => library.evaluate(() => new (globalThis as any).MeaningStore().pieces().then((all: any[]) => all.length));
+        const model = (name: string) => fs.readFileSync(path.join(ROOT, 'test/fixtures/meaning', name)).toString('base64');
+        try {
+            await until(status, 'It is off.');
+            await library.click('#meaning-hint button');
+            await library.setRequestInterception(true);
+            const asked: string[] = [];
+            const answer = (request: any) => {
+                if (!request.url().startsWith('https:')) return request.continue();
+                asked.push(new URL(request.url()).host);
+                return request.respond({ headers: { 'Access-Control-Allow-Origin': '*' }, body: 'something else' });
+            };
+            library.on('request', answer);
+            await library.click('#meaning-main');
+            await until(async () => /not the expected one, so it was not kept/.test(await status()), true);
+            expect(asked).toEqual(['huggingface.co']);
+            expect(await library.evaluate(() => new (globalThis as any).MeaningStore().file('model').then(String))).toBe('undefined');
+            library.off('request', answer);
+            await library.setRequestInterception(false);
+            expect(failed.splice(0).every(line => /not the expected one/.test(line))).toBe(true);
+
+            // The model of the tests, as if it had been downloaded.
+            await library.evaluate(async (files: Record<string, string>) => {
+                const blobs = await Promise.all(Object.entries(files).map(async ([name, data]) =>
+                    [name, new Blob([Uint8Array.from(atob(data), c => c.charCodeAt(0))])]));
+                await new (globalThis as any).MeaningStore().putFiles(Object.fromEntries(blobs));
+            }, { model: model('model.onnx'), tokenizer: model('tokenizer.json') });
+            await library.reload();
+            await until(status, `It is on and knows all ${ALPHA.length} messages.`, 10000);
+            expect(await library.evaluate(() => crossOriginIsolated)).toBe(true);
+            expect(await library.$eval('#meaning-hint', (el: HTMLElement) => el.hidden)).toBe(true);
+            // Another word for it. Nothing has the word itself.
+            await search('ship');
+            await sleep(600);
+            expect(await results()).toEqual([]);
+            await search('nadel');
+            await until(async () => (await results()).includes('alpha#a-u1'), true);
+            expect(await library.$eval('.near-head h2', (el: Element) => el.textContent)).toBe('Close in meaning');
+            expect(await library.$eval('#count', (el: Element) => el.textContent)).toBe('0 results with this word');
+            expect((await library.$$('#results mark')).length).toBe(0);
+            // What has the word comes first, and only once.
+            await search('needle');
+            await until(async () => (await results()).length > 0, true);
+            await sleep(500);
+            const all = await results();
+            expect(new Set(all).size).toBe(all.length);
+
+            await library.click('#ask-start');
+            await library.$eval('#ask-question', (el: HTMLTextAreaElement) => { el.value = 'nadel'; el.dispatchEvent(new Event('input')); });
+            await until(async () => /by words or meaning/.test(await library.$eval('#ask-count', (el: Element) => el.textContent)), true);
+
+            expect(await pieces()).toBe(ALPHA.length);
+            await send({ type: 'texts.clear' });
+            expect(await pieces()).toBe(0);
+            await library.reload();
+            await until(status, 'It is on and knows all 0 messages.');
+            await library.click('#chats-start');
+            await library.click('#meaning-remove');
+            await until(status, 'It is off.');
+            expect(await library.evaluate(() => new (globalThis as any).MeaningStore().file('model').then(String))).toBe('undefined');
+            expect(failed).toEqual([]);
+        } finally {
+            await library.evaluate(() => new (globalThis as any).MeaningStore().clear());
             await library.close();
         }
     });

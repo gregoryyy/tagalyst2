@@ -3,7 +3,8 @@
 /// <reference path="./facets.ts" />
 /// <reference path="../shared/snippets.ts" />
 
-type LibraryHit = { doc: LibraryDoc; score: number };
+/** `near`: found by its meaning, and the piece of the text that made it so. */
+type LibraryHit = { doc: LibraryDoc; score: number; near?: SnippetSpan };
 /** Chosen values by facet. Within a facet any of them will do; between facets all must fit. */
 type FacetChoice = Record<string, string[]>;
 type FacetCount = { value: string; count: number };
@@ -80,8 +81,9 @@ namespace LibrarySearch {
     }
 
     /** The snippet that has most of the query. */
-    export async function excerpt(doc: LibraryDoc, query: string, config: SnippetConfig) {
+    export async function excerpt(doc: LibraryDoc, query: string, config: SnippetConfig, near?: SnippetSpan) {
         const body = LibraryDocs.bodyOf(doc);
+        if (near) return { text: body.slice(near.start, near.end), before: near.start > 0, after: near.end < body.trimEnd().length };
         const terms = parse(query);
         const spans = await splitSnippets(body, config);
         let best = spans[0] || { start: 0, end: 0 };
