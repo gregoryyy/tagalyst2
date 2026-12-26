@@ -5,8 +5,9 @@ type AskPage = {
     send(command: object): Promise<any>;
     docs(): LibraryDoc[];
     open(doc: LibraryDoc): Promise<void>;
-    /** Applies the filters beside, and shows them for these hits. */
+    /** Applies the filters beside. */
     filter(hits: LibraryHit[]): LibraryHit[];
+    showFilters(hits: LibraryHit[]): void;
     fail(err: unknown): void;
 };
 
@@ -19,6 +20,8 @@ class AskView {
     private readonly size = document.getElementById('ask-size') as HTMLSelectElement;
     private readonly list = document.getElementById('ask-sources')!;
     private readonly status = document.getElementById('ask-status')!;
+    private readonly withChats = document.getElementById('ask-chats') as HTMLInputElement;
+    private chats: LibraryAsk.ChatList = { lines: [], all: 0 };
     private sources: AskSource[] = [];
     private chosen = new Set<string>();
     /** What the user has checked or unchecked for this question. */
@@ -31,17 +34,25 @@ class AskView {
         const { label } = SITES[AskView.site];
         const start = document.getElementById('ask-start')!;
         start.textContent = `Ask ${label}`;
-        document.getElementById('ask-open')!.textContent = `Put into a new ${label} chat`;
-        document.getElementById('ask-note')!.textContent = `Nothing is sent yet: ${label} opens with the question and the checked excerpts, `
-            + `and you press send there. Then they go to ${label} like anything you write there.`;
+        document.getElementById('ask-open')!.textContent = `Ask in ${label}`;
+        document.getElementById('ask-note')!.textContent = `${label} opens with your question and what is checked below. You press send there; nothing is sent before.`;
         let timer = 0;
         this.question.addEventListener('input', () => { clearTimeout(timer); timer = window.setTimeout(() => this.refresh(), 200); });
+        this.question.addEventListener('keydown', evt => {
+            if (evt.key !== 'Enter' || evt.shiftKey || evt.isComposing) return;
+            evt.preventDefault();
+            document.getElementById('ask-open')!.click();
+        });
         this.size.addEventListener('change', () => this.refresh());
+        this.withChats.addEventListener('change', () => this.refresh());
         const on = (id: string, action: () => unknown) => document.getElementById(id)!.addEventListener('click', async () => {
             try { await action(); } catch (err) { this.page.fail(err); }
         });
         on('ask-close', () => this.close());
-        on('ask-open', async () => this.page.send({ type: 'ask.open', site: AskView.site, text: await this.message() }));
+        on('ask-open', async () => {
+            if (!this.question.value.trim()) return this.question.focus();
+            return this.page.send({ type: 'ask.open', site: AskView.site, text: await this.message() });
+        });
         on('ask-copy', async () => {
             await navigator.clipboard.writeText(await this.message());
             this.status.textContent = 'Copied. Paste it into any AI chat.';
@@ -71,13 +82,18 @@ class AskView {
         const run = ++this.run;
         try {
             const question = this.question.value.trim();
-            const hits = this.page.filter(LibraryAsk.find(this.page.docs(), question, Date.now()));
+            const found = LibraryAsk.find(this.page.docs(), question, Date.now());
+            this.page.showFilters(found);
+            const hits = this.page.filter(found);
             const sources = await LibraryAsk.sources(this.page.docs(), hits, question);
             if (run !== this.run) return; // a later question was faster
             if (question !== this.asked) this.byUser.clear();
             this.asked = question;
             this.sources = sources;
-            this.chosen = LibraryAsk.preselect(sources, Number(this.size.value));
+            let room = Number(this.size.value);
+            this.chats = LibraryAsk.listChats(this.page.filter(this.page.docs().map(doc => ({ doc, score: 0 }))).map(({ doc }) => doc), hits, room / 2);
+            if (this.withChats.checked) room -= this.chats.lines.join('\n').length;
+            this.chosen = LibraryAsk.preselect(sources, room);
             this.byUser.forEach((checked, id) => { if (checked) this.chosen.add(id); else this.chosen.delete(id); });
             const state = JSON.stringify([question, sources.map(({ doc, text, prompt }) => [doc.id, LibraryDocs.titleOf(doc.chat), text, prompt])]);
             if (state !== this.shown) this.list.replaceChildren(...sources.map(source => this.entry(source)));
@@ -96,15 +112,20 @@ class AskView {
     }
 
     private text() {
-        return LibraryAsk.message(this.asked, this.sources.filter(({ doc }) => this.chosen.has(doc.id)));
+        return LibraryAsk.message(this.asked, this.sources.filter(({ doc }) => this.chosen.has(doc.id)), this.withChats.checked ? this.chats : null);
     }
 
     private summary() {
         const n = this.sources.filter(({ doc }) => this.chosen.has(doc.id)).length;
-        ['ask-open', 'ask-copy'].forEach(id => { (document.getElementById(id) as HTMLButtonElement).disabled = !n; });
-        this.status.textContent = !this.asked ? 'Ask in your own words. The library looks for messages with the same words.'
-            : !this.sources.length ? 'No message has any of these words. Try others: the library finds words, not meanings.'
-            : `${n} of ${this.sources.length} excerpts, ${this.text().length.toLocaleString()} characters in all`;
+        (document.getElementById('ask-copy') as HTMLButtonElement).disabled = !this.asked;
+        const { lines, all } = this.chats;
+        const { label } = SITES[AskView.site];
+        const count = lines.length < all ? `${lines.length.toLocaleString()} of ${all.toLocaleString()}` : all.toLocaleString();
+        document.getElementById('ask-chats-label')!.textContent = `The list of my chats (${count}: title, month, start of the first prompt), `
+            + `so that ${label} also finds those that use other words`;
+        this.status.textContent = !this.asked ? ''
+            : !this.sources.length ? `No message has a word of the question. ${this.withChats.checked ? `${label} can still look through the list of chats.` : ''}`
+            : `${n} of ${this.sources.length} excerpts with words of the question. ${this.text().length.toLocaleString()} characters in all.`;
     }
 
     private entry(source: AskSource) {

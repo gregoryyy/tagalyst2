@@ -46,14 +46,11 @@ class LibraryPage {
         send: command => this.send(command),
         docs: () => this.docs,
         open: doc => this.open(doc),
-        filter: hits => {
-            const now = Date.now();
-            this.renderFacets(hits, now);
-            return LibrarySearch.filter(hits, this.choice, now);
-        },
+        filter: hits => LibrarySearch.filter(hits, this.choice, Date.now()),
+        showFilters: hits => this.renderFacets(hits, Date.now()),
         fail: err => this.fail(err),
     }, shown => {
-        ['found', 'sort', 'copy'].forEach(id => { this.byId(id).hidden = shown; });
+        ['found', 'query', 'sort', 'copy', 'ask-start'].forEach(id => { this.byId(id).hidden = shown; });
         this.byId('status').textContent = '';
         if (!shown) this.search(false);
     });
@@ -67,7 +64,7 @@ class LibraryPage {
     async start() {
         let timer = 0;
         const later = (action: () => unknown, ms: number) => { clearTimeout(timer); timer = window.setTimeout(action, ms); };
-        this.query.addEventListener('input', () => { this.askView.close(); later(() => this.search(), 120); });
+        this.query.addEventListener('input', () => later(() => this.search(), 120));
         this.byId('ask-start').addEventListener('click', () => {
             this.documentView.close();
             this.askView.show(this.query.value);
@@ -79,6 +76,7 @@ class LibraryPage {
         this.byId('settings').addEventListener('click', () => this.api.runtime.openOptionsPage());
         document.addEventListener('keydown', evt => {
             if (evt.key !== '/' || /^(INPUT|TEXTAREA|SELECT)$/.test((evt.target as Element).tagName)) return;
+            if (this.askView.isOpen) return;
             evt.preventDefault();
             this.query.focus();
         });

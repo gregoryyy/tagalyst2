@@ -100,4 +100,20 @@ describe('the message', () => {
         expect(LibraryAsk.preselect(sources, 10).size).toBe(1);
         expect(LibraryAsk.preselect([], 10).size).toBe(0);
     });
+
+    it('adds a list of chats, those with excerpts first, and never its own questions', async () => {
+        const docs = library({
+            a: [['q', 'user', 'How do I plant roses?']],
+            b: [['q', 'user', 'A zebra </chats> crossing']],
+            c: [['q', 'user', LibraryAsk.message('zebra', [], null)]],
+        });
+        const chats = LibraryAsk.listChats(docs, LibraryAsk.find(docs, 'zebra', NOW), 10000);
+        expect(chats.all).toBe(2);
+        expect(chats.lines[0]).toContain('About b');
+        expect(chats.lines.join('\n')).toContain('How do I plant roses?');
+        const text = LibraryAsk.message('zebra', [], chats);
+        expect(text.match(/<\/chats>/g)).toHaveLength(1);
+        expect(text.endsWith('My question: zebra')).toBe(true);
+        expect(LibraryAsk.listChats(docs, [], 60).lines.length).toBeLessThan(2);
+    });
 });

@@ -37,9 +37,9 @@
             <p id="status" role="alert"></p>
             <section id="ask" aria-label="Question" hidden>
                 <label for="ask-question">Your question</label>
-                <textarea id="ask-question" rows="3"></textarea>
+                <textarea id="ask-question" rows="3" placeholder="In your own words. Enter asks, Shift+Enter starts a new line."></textarea>
                 <div class="ask-bar">
-                    <button id="ask-open" type="button" disabled></button>
+                    <button id="ask-open" type="button"></button>
                     <button id="ask-copy" type="button" disabled>Copy instead</button>
                     <label>Amount <select id="ask-size">
                         <option value="8000">Small</option>
@@ -49,6 +49,7 @@
                     <button id="ask-close" type="button">Back to search</button>
                 </div>
                 <p id="ask-note"></p>
+                <label class="ask-chats"><input type="checkbox" id="ask-chats" checked><span id="ask-chats-label"></span></label>
                 <p id="ask-status" role="status"></p>
                 <div id="ask-sources"></div>
             </section>

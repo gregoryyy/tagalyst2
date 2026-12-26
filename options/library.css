@@ -94,11 +94,12 @@ mark { background: var(--found); color: inherit; border-radius: 2px; }
 #sources button { margin-bottom: 4px; padding: 3px 9px; font-size: 13px; white-space: normal; text-align: left; }
 #sources p { margin: 0 0 8px; font-size: 13px; color: var(--muted); }
 
-#ask > label { display: block; margin-bottom: 4px; font-weight: 600; }
+#ask > label[for] { display: block; margin-bottom: 4px; font-weight: 600; }
 #ask-question { box-sizing: border-box; width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--page); resize: vertical; }
 .ask-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
 .ask-bar #ask-open { font-weight: 600; background: var(--soft); }
 .ask-bar label { margin-right: auto; }
+.ask-chats { display: flex; align-items: baseline; gap: 8px; margin: 0 0 10px; cursor: pointer; }
 #ask-note, #ask-status { margin: 0 0 10px; font-size: 13px; color: var(--muted); }
 .source-head { display: flex; align-items: start; gap: 8px; }
 .source { flex: 1; font-weight: 600; cursor: pointer; overflow-wrap: anywhere; }
