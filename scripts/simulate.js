@@ -17,13 +17,25 @@ function page(site) {
     return { definition, html };
 }
 
+/** A copy of the built extension that may run on all sites. Chrome has to ask for the optional ones otherwise. */
+function everywhere() {
+    const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'tagalyst-everywhere-'));
+    ['content', 'options', 'icons'].forEach(name => fs.cpSync(path.join(ROOT, name), path.join(copy, name), { recursive: true }));
+    const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8'));
+    manifest.host_permissions.push(...manifest.optional_host_permissions);
+    delete manifest.optional_host_permissions;
+    fs.writeFileSync(path.join(copy, 'manifest.json'), JSON.stringify(manifest));
+    process.on('exit', () => fs.rmSync(copy, { recursive: true, force: true }));
+    return copy;
+}
+
 /** Answers every request to the site itself; nothing reaches the real one. */
-async function serve(tab, { definition, html }) {
+async function serve(tab, { definition, html }, headers = {}) {
     await tab.setRequestInterception(true);
     tab.on('request', request => {
         if (!request.url().startsWith(definition.origin)) return request.url().startsWith('chrome') ? request.continue() : request.abort();
         if (request.resourceType() !== 'document') return request.respond({ status: 204, body: '' });
-        return request.respond({ status: 200, contentType: 'text/html', body: html });
+        return request.respond({ status: 200, contentType: 'text/html', headers, body: html });
     });
 }
 
@@ -36,11 +48,11 @@ async function main([site = 'chatgpt', options = 'n=120&batch=20']) {
         executablePath, headless: false, userDataDir, enableExtensions: true, pipe: true, defaultViewport: null,
     });
     browser.on('disconnected', () => fs.rmSync(userDataDir, { recursive: true, force: true }));
-    await browser.installExtension(ROOT);
+    await browser.installExtension(everywhere());
     const [tab] = await browser.pages();
     await serve(tab, simulated);
     await tab.goto(`${simulated.definition.origin}${simulated.definition.path}simulated?${options}`);
 }
 
-module.exports = { page, serve };
+module.exports = { page, serve, everywhere };
 if (require.main === module) main(process.argv.slice(2)).catch(err => { console.error(err.message); process.exit(1); });

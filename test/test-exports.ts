@@ -21,6 +21,8 @@ require('../src/content/utils');
 require('../src/content/services/shadow-host');
 require('../src/sites/page-model');
 require('../src/sites/chatgpt');
+require('../src/sites/claude');
+require('../src/sites/gemini');
 require('../src/sites/current');
 require('../src/content/services/storage');
 require('../src/content/services/thread-index');

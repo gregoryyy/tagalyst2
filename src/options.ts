@@ -3,6 +3,7 @@
 /// <reference path="./shared/records.ts" />
 /// <reference path="./shared/snippets.ts" />
 /// <reference path="./worker/text-store.ts" />
+/// <reference path="./sites/hosts.ts" />
 
 /**
  * Reads the persisted feature config, merging in defaults for missing fields.
@@ -137,11 +138,41 @@ class OptionsController {
 
     async init(): Promise<void> {
         this.cacheDom();
+        await this.showSites();
         this.deleteLabels = normalizeButtonWidths([this.viewBtn, this.importBtn, this.exportBtn, this.clearStorageBtn], this.clearStorageBtn);
         await this.loadConfig();
         await this.renderUsage();
         this.bindEvents();
         this.bindLibraryEvents();
+    }
+
+    /** The sites Tagalyst works on. Chrome asks before it gives access to an optional one. */
+    private async showSites() {
+        const list = document.getElementById('sites');
+        const { permissions } = (globalThis as any).chrome;
+        if (!list || !permissions) return;
+        const rows = await Promise.all(Object.keys(SITES).map(async site => {
+            const { label, optional } = SITES[site];
+            const row = document.createElement('label');
+            const name = document.createElement('span');
+            const box = document.createElement('input');
+            row.className = 'storage-row';
+            name.textContent = label;
+            box.type = 'checkbox';
+            box.dataset.site = site;
+            box.disabled = !optional;
+            const access = { origins: sitePatterns(site) };
+            box.checked = !optional || await permissions.contains(access);
+            box.addEventListener('change', async () => {
+                // Chrome only asks right after a click.
+                const done = await (box.checked ? permissions.request(access) : permissions.remove(access));
+                if (!done) box.checked = !box.checked;
+                else this.statusEl.textContent = `Reload open pages of ${label} for this to take effect.`;
+            });
+            row.append(name, box);
+            return row;
+        }));
+        list.replaceChildren(...rows);
     }
 
     private cacheDom() {

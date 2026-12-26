@@ -36,7 +36,7 @@
 
 ## Browser tests
 - `PUPPETEER_EXECUTABLE_PATH=<path> npm run test:e2e` builds, loads the extension into Chromium or Chrome for Testing (branded Chrome refuses unpacked extensions from the command line) and uses it with real mouse and keyboard input. Without the variable the tests are skipped.
-- `test/simulator/` simulates how a chat site loads: uneven heights that are estimated first and corrected later, unloading, older parts fetched in batches. How the page is built comes from `sites/<site>.json`, so another site needs only a new file, if it loads in the same way. `npm run simulate -- chatgpt "n=200&batch=20"` opens it with the extension; `PUPPETEER_EXECUTABLE_PATH` must name Chromium or Chrome for Testing. All text is made up and no request reaches the real site. A page saved with the icon shows what to put into the JSON file.
+- `test/simulator/` simulates how a chat site loads: uneven heights that are estimated first and corrected later, unloading, older parts fetched in batches. How the page is built comes from `sites/<site>.json`, so another site needs only a new file, if it loads in the same way. There are files for ChatGPT, Claude and Gemini. `npm run simulate -- chatgpt "n=200&batch=20"` opens it with the extension; `PUPPETEER_EXECUTABLE_PATH` must name Chromium or Chrome for Testing. All text is made up and no request reaches the real site. A page saved with the icon shows what to put into the JSON file.
 - `test/fixtures/chatgpt-app.html` imitates the older page structure, `chatgpt-app-2026.html` the one since autumn 2026, with unloading of distant messages. Neither contains captured content.
 - jsdom has no layout, no shadow event retargeting and no CSS highlights. Anything that depends on these is tested here.
 

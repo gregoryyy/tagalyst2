@@ -1,7 +1,7 @@
 {
     "name": "Tagalyst 2",
-    "description": "ChatGPT content management and search, branch ruler nav",
-    "version": "0.13.0",
+    "description": "Library, marks, search and overview for chats in ChatGPT, Claude and Gemini",
+    "version": "0.14.0",
     "manifest_version": 3,
     "minimum_chrome_version": "114",
     "permissions": [
@@ -13,6 +13,10 @@
     "host_permissions": [
         "https://chat.openai.com/*",
         "https://chatgpt.com/*"
+    ],
+    "optional_host_permissions": [
+        "https://claude.ai/*",
+        "https://gemini.google.com/*"
     ],
     "content_scripts": [
         {
@@ -30,6 +34,8 @@
                 "content/content/services/shadow-host.js",
                 "content/sites/page-model.js",
                 "content/sites/chatgpt.js",
+                "content/sites/claude.js",
+                "content/sites/gemini.js",
                 "content/sites/current.js",
                 "content/content/services/storage.js",
                 "content/content/services/chat-texts.js",
@@ -68,7 +74,7 @@
             ],
             "css": [
                 "content/content.css",
-                "content/chatgpt.css"
+                "content/sites.css"
             ],
             "run_at": "document_idle"
         }
@@ -85,8 +91,8 @@
     "background": {
         "service_worker": "options/background.js"
     },
-    "options_page": "options/options.html"
-    ,"web_accessible_resources": [
+    "options_page": "options/options.html",
+    "web_accessible_resources": [
         {
             "resources": [
                 "content/keymap.yaml",
@@ -94,7 +100,9 @@
             ],
             "matches": [
                 "https://chat.openai.com/*",
-                "https://chatgpt.com/*"
+                "https://chatgpt.com/*",
+                "https://claude.ai/*",
+                "https://gemini.google.com/*"
             ]
         }
     ]

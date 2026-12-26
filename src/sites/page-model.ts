@@ -2,6 +2,8 @@
 /// <reference path="../content/constants.ts" />
 /// <reference path="./hosts.ts" />
 
+type MessagePlace = { at: number; of: number };
+
 /** How a site marks up its messages. Selectors and small functions only: no state, no page changes. */
 type MessagesVariant = {
     name: string;
@@ -12,6 +14,12 @@ type MessagesVariant = {
     id(el: Element): string | null;
     /** The text of a message without the site's buttons. */
     body: string;
+    /** What a message has besides its body is about the message and not its text. */
+    bodyOnly?: boolean;
+    /** Parts inside the body that are not text of the message, such as labels for screen readers. */
+    skip?: string;
+    /** Which message of how many it is, from 1, if the page says so. */
+    place?(el: Element): MessagePlace | null;
     /** Distant messages leave the page, so the place among siblings means nothing. */
     unloads?: boolean;
 };
@@ -33,6 +41,10 @@ type SiteDefinition = SiteInfo & {
     chatList: ChatListVariant[];
     /** The list of chats on a project's page. */
     projectChats(): ChatList | null;
+    /** The part of the page with the open chat, if that is not simply <main>. */
+    main?: string;
+    /** The site's name in the title of the browser tab, if it is another than `label`. */
+    tabLabel?: string;
     chatRow(chatId: string): HTMLElement | null;
     projectRow(projectId: string | null): HTMLElement | null;
     /** Between project and chat in a row's title. */
@@ -44,7 +56,7 @@ type SiteDefinition = SiteInfo & {
     /** Whether messages below are not loaded; null if the page doesn't say. */
     moreBelow?(scroller: Element): boolean | null;
     pageHeader: string;
-    /** The chat's title in a page header that has no room inside for ours. */
+    /** What comes before the free room in a page header that has none inside for our title bar. */
     headerTitle?: string;
     /** Buttons at the top right that our panels must not cover. */
     headerActions: string;
@@ -105,7 +117,7 @@ class PageModel {
 
     /** The part of the page with the messages, without lists and menus around it. */
     contentRoot(): HTMLElement {
-        return PageModel.shown('main') || document.body;
+        return this.chatArea() || document.body;
     }
 
     /** Whether it is laid out. A site can keep other chats in the page, hidden, and before the open one. */
@@ -209,7 +221,7 @@ class PageModel {
         const id = this.messageId(el);
         if (id) return id;
         const text = Utils.normalizeText(el.innerText).slice(0, 4000); // perf cap
-        const place = this.variants.find(({ select }) => el.matches(select))?.unloads
+        const place = this.variantOf(el)?.unloads
             ? this.messageRole(el)
             : Array.prototype.indexOf.call(el.parentElement?.children || [], el);
         return Utils.hashString(`${text}|${place}`);
@@ -228,6 +240,25 @@ class PageModel {
             if (found.length) return found;
         }
         return [];
+    }
+
+    /** The elements with a message's text, or the message itself if they are not to be told apart. */
+    textRoots(el: HTMLElement): HTMLElement[] {
+        const bodies = this.variantOf(el)?.bodyOnly ? this.messageBodies(el) : [];
+        return bodies.length ? bodies : [el];
+    }
+
+    /** Whether it is inside a message without being part of its text. */
+    isSkipped(el: Element) {
+        return this.variants.some(({ skip }) => !!skip && el.matches(skip));
+    }
+
+    messagePlace(el: Element): MessagePlace | null {
+        return this.variantOf(el)?.place?.(el) || null;
+    }
+
+    private variantOf(el: Element) {
+        return this.variants.find(({ select }) => el.matches(select));
     }
 
     isPreformatted(el: Element) {
@@ -255,7 +286,7 @@ class PageModel {
 
     /** What the messages are painted on. */
     chatArea(): HTMLElement | null {
-        return PageModel.shown('main');
+        return PageModel.shown(this.site.main || 'main');
     }
 
     pageHeader(): HTMLElement | null {
@@ -265,12 +296,13 @@ class PageModel {
     /** Free room in the page header beside the site's own title, for a bar that floats there. */
     headerRoom(): { left: number; right: number; middle: number } | null {
         const title = this.site.headerTitle ? PageModel.shown(this.site.headerTitle) : null;
-        const header = title?.closest('header');
+        const header = title?.closest<HTMLElement>(this.site.pageHeader);
         if (!title || !header || !PageModel.isShown(title)) return null;
+        const before = Array.from(header.querySelectorAll(this.site.headerTitle!)).filter(el => PageModel.isShown(el));
         const box = header.getBoundingClientRect();
         const actions = PageModel.shown(this.site.headerActions, el => header.contains(el));
         return {
-            left: title.getBoundingClientRect().right + 12,
+            left: Math.max(...before.map(el => el.getBoundingClientRect().right)) + 12,
             right: (actions?.getBoundingClientRect().left ?? box.right) - 12,
             middle: box.top + box.height / 2,
         };
@@ -282,7 +314,7 @@ class PageModel {
 
     composer(): HTMLElement | null {
         const input = PageModel.shown(this.site.composer);
-        return input?.closest('form') || input;
+        return input?.closest('form, fieldset') || input;
     }
 
     /** Where the user types. The page may have others, hidden or for the time until it has started. */
@@ -329,7 +361,7 @@ class PageModel {
 
     /** The title of the browser tab without the site's name. */
     tabTitle(): string | null {
-        const { label } = this.site;
+        const label = this.site.tabLabel || this.site.label;
         let title = document.title.trim();
         for (const dash of [' - ', ' – ', ' | ']) {
             if (title.startsWith(label + dash)) title = title.slice(label.length + dash.length).trim();

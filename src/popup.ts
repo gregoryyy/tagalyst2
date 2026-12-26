@@ -1,3 +1,5 @@
+/// <reference path="./sites/hosts.ts" />
+
 /** Popup of the extension's icon: what works on this page, and what to send when something doesn't. */
 (() => {
     const api = (globalThis as any).chrome;
@@ -70,11 +72,35 @@
     });
     byId('settings').addEventListener('click', () => api.runtime.openOptionsPage());
 
-    const refresh = () => ask('tagalyst.status').then(showStatus).catch(() => {
+    /** The optional site this tab shows, while Tagalyst is not allowed there. */
+    let offered: string | null = null;
+    byId('allow').addEventListener('click', async () => {
+        // First of all: Chrome only asks right after a click. It may close this window to do so.
+        const allowed = await api.permissions.request({ origins: sitePatterns(offered!) });
+        if (!allowed) return;
+        byId('allow').hidden = true;
+        say('Switched on. Reload the page to start.');
+    });
+
+    const offer = async () => {
+        // Chrome tells the address because of the click on the icon.
+        const { url } = await currentTab();
+        const site = url ? siteOfHost(new URL(url).host) : null;
+        const missing = !!site && !!SITES[site].optional && !await api.permissions.contains({ origins: sitePatterns(site) });
+        offered = missing ? site : null;
+        byId('allow').hidden = !missing;
+        if (!missing) return;
+        const { label } = SITES[site!];
+        byId('allow').textContent = `Use Tagalyst on ${label}`;
+        byId('status').textContent = `Tagalyst is switched off on ${label}.`;
+    };
+
+    const refresh = () => ask('tagalyst.status').then(showStatus).catch(async () => {
         known = false;
         byId('status').textContent = 'Tagalyst does not run on this page. If it is a chat on a supported site, reload it.';
         byId('report-title').textContent = 'To support this site';
         byId('report').hidden = false;
+        await offer();
     });
     refresh();
     setInterval(refresh, 1000);

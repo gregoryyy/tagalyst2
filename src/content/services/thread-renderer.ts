@@ -232,8 +232,8 @@ class ThreadRenderService {
         const last = messages[messages.length - 1].adapter.element.getBoundingClientRect();
         const nearTop = scroll.toOffset(first.top) <= slack;
         if (!nearTop) this.startCandidate.key = '';
-        this.threadIndex.merge(
-            messages,
+        this.threadIndex.mergeAll(
+            messages.map(message => ({ ...message, place: sitePage.messagePlace(message.adapter.element) })),
             nearTop && (!virtual || this.isStart(messages[0].adapter.key)),
             sitePage.hasMoreBelow(scroll.el) === null ? scroll.height - scroll.toOffset(last.bottom) <= slack : !sitePage.hasMoreBelow(scroll.el),
         );

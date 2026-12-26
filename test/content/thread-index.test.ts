@@ -115,4 +115,44 @@ describe('ThreadIndex', () => {
         expect(keys(index)).toBe('u1 a1 u2 a2 u3');
         expect(index.complete).toBe(false);
     });
+
+    describe('with numbered messages', () => {
+        /** `at`: number of the first message. */
+        const numbered = (at: number, of: number, ...names: string[]) => part(...names).map((message, i) => ({ ...message, place: { at: at + i, of } }));
+
+        it('takes two parts of the chat at once, and sees the gap', () => {
+            index.mergeAll([...numbered(1, 8, 'u1', 'a1'), ...numbered(7, 8, 'u4', 'a4')], true, true);
+            expect(keys(index)).toBe('u1 a1 u4 a4');
+            expect(index.items.every((item: any) => item.mounted)).toBe(true);
+            expect(index.gaps()).toEqual(['u4']);
+            expect(index.endSeen).toBe(true);
+            index.mergeAll([...numbered(3, 8, 'u2', 'a2'), ...numbered(7, 8, 'u4', 'a4')], false, true);
+            // Next to each other by their numbers, although they were never there together.
+            expect(index.gaps()).toEqual(['u4']);
+            expect(index.get('u1').mounted).toBe(false);
+            index.mergeAll([...numbered(5, 8, 'u3', 'a3', 'u4', 'a4')], false, true);
+            expect(keys(index)).toBe('u1 a1 u2 a2 u3 a3 u4 a4');
+            expect(index.complete).toBe(true);
+        });
+
+        it('follows when the site counts anew because older messages arrived', () => {
+            index.mergeAll(numbered(1, 4, 'u3', 'a3', 'u4', 'a4'), false, true);
+            expect(index.complete).toBe(false);
+            index.mergeAll([...numbered(3, 8, 'u2', 'a2', 'u3', 'a3')], false, false);
+            expect(keys(index)).toBe('u2 a2 u3 a3 u4 a4');
+            index.mergeAll([...numbered(1, 8, 'u1', 'a1'), ...numbered(7, 8, 'u4', 'a4')], true, true);
+            expect(keys(index)).toBe('u1 a1 u2 a2 u3 a3 u4 a4');
+            expect(index.complete).toBe(true);
+        });
+
+        it('drops what followed an edited prompt', () => {
+            index.mergeAll(numbered(1, 6, 'u1', 'a1', 'u2', 'a2', 'u3', 'a3'), true, true);
+            index.mergeAll(numbered(1, 4, 'u1', 'a1', 'u2new', 'a2new'), true, true);
+            expect(keys(index)).toBe('u1 a1 u2new a2new');
+            // Also when it is not in the page.
+            index.mergeAll(numbered(1, 4, 'u1', 'a1'), true, false);
+            index.mergeAll(numbered(3, 4, 'u2x', 'a2x'), false, true);
+            expect(keys(index)).toBe('u1 a1 u2x a2x');
+        });
+    });
 });

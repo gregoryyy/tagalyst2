@@ -6,6 +6,8 @@ type SiteInfo = {
     chatPath(chatId: string): string;
     /** Where a new chat starts. Set it if a question can be put into the page there. */
     newChatPath?: string;
+    /** Works only after the user has switched it on, when Chrome asks for access to the site. */
+    optional?: boolean;
 };
 
 /**
@@ -20,9 +22,27 @@ const SITES: Record<string, SiteInfo> = {
         chatPath: id => `/c/${id}`,
         newChatPath: '/',
     },
+    claude: {
+        label: 'Claude',
+        hosts: ['claude.ai'],
+        chatId: path => path.match(/^\/chat\/([\w-]+)/)?.[1] || null,
+        chatPath: id => `/chat/${id}`,
+        optional: true,
+    },
+    gemini: {
+        label: 'Gemini',
+        hosts: ['gemini.google.com'],
+        // The library and other places are at /app/<word>. With several accounts: /u/1/app/<id>.
+        chatId: path => path.match(/\/app\/((?=[^/]*\d)\w{8,})\/?$/)?.[1] || null,
+        chatPath: id => `/app/${id}`,
+        optional: true,
+    },
 };
 
+/** Of all pages of a site, as Chrome wants it. */
+const sitePatterns = (site: string) => SITES[site].hosts.map(host => `https://${host}/*`);
 const siteOfHost = (host: string) => Object.keys(SITES).find(site => SITES[site].hosts.includes(host)) || null;
 
 (globalThis as any).SITES = SITES;
 (globalThis as any).siteOfHost = siteOfHost;
+(globalThis as any).sitePatterns = sitePatterns;

@@ -1,3 +1,4 @@
+/// <reference path="../../sites/page-model.ts" />
 /// <reference path="./storage.ts" />
 /// <reference path="../../types/domain.d.ts" />
 /// <reference path="../../types/globals.d.ts" />
@@ -16,11 +17,13 @@ type IndexedMessage = {
     gapBefore: boolean;
     /** Kept for messages the site may unload, so that they can still be exported. */
     markdown: string | null;
+    /** Which message of the chat it is, from 1, where the site says so. */
+    place?: number;
     /** Comes from the library and has not been in the page yet. */
     stored?: boolean;
 };
 
-type MountedMessage = { adapter: MessageAdapter; value: MessageValue };
+type MountedMessage = { adapter: MessageAdapter; value: MessageValue; place?: MessagePlace | null };
 
 /**
  * All messages of the thread seen so far, in order. Sites unload messages far from the
@@ -31,6 +34,8 @@ class ThreadIndex {
     static readonly detached = document.createElement('div');
     items: IndexedMessage[] = [];
     private startSeen = false;
+    /** How many messages the site counted. */
+    private placeCount = 0;
     /** The last known message is the last one of the thread. */
     endSeen = false;
 
@@ -38,6 +43,7 @@ class ThreadIndex {
 
     reset() {
         this.items = [];
+        this.placeCount = 0;
         this.startSeen = false;
         this.endSeen = false;
     }
@@ -60,14 +66,52 @@ class ThreadIndex {
     }
 
     /**
-     * Takes over the messages now in the page, which are a contiguous part of the thread.
+     * Takes over the messages now in the page. Where the site numbers them they can be several parts
+     * of the thread, such as the one in view and the end; otherwise they are one contiguous part.
+     */
+    mergeAll(messages: MountedMessage[], atStart: boolean, atEnd: boolean) {
+        if (!messages.length || !messages.every(({ place }) => place)) {
+            this.merge(messages, atStart, atEnd);
+            return;
+        }
+        const { of } = messages[messages.length - 1].place!;
+        this.renumber(messages, of);
+        const keyAt = new Map(messages.map(({ adapter, place }) => [place!.at, adapter.key]));
+        // Another message in a known place: a prompt was edited or an answer made anew, and what followed is gone.
+        const replaced = Math.min(...this.items.filter(({ key, place }) => place && keyAt.has(place) && keyAt.get(place) !== key).map(({ place }) => place!));
+        const keys = new Set(keyAt.values());
+        this.items = this.items.filter(({ key, place }) => keys.has(key) || !place || (place < replaced && place <= of));
+        const parts: MountedMessage[][] = [];
+        messages.forEach((message, i) => {
+            if (i && message.place!.at === messages[i - 1].place!.at + 1) parts[parts.length - 1].push(message);
+            else parts.push([message]);
+        });
+        parts.forEach(part => this.merge(part, atStart && part[0].place!.at === 1, part[part.length - 1].place!.at === of, keys));
+        this.items.forEach((item, i) => {
+            const before = this.items[i - 1]?.place;
+            if (item.place && before && item.place === before + 1) item.gapBefore = false;
+        });
+    }
+
+    /** The site may count from the first message it has fetched. Then all numbers move when older ones arrive. */
+    private renumber(messages: MountedMessage[], of: number) {
+        const known = new Map(this.items.map(item => [item.key, item.place]));
+        const same = messages.find(({ adapter }) => known.get(adapter.key));
+        const shift = same ? same.place!.at - known.get(same.adapter.key)! : 0;
+        const lost = !same && this.placeCount !== of;
+        if (shift || lost) this.items.forEach(item => { if (item.place) item.place = lost ? undefined : item.place + shift; });
+        this.placeCount = of;
+    }
+
+    /**
+     * Takes over messages that are a contiguous part of the thread. `inPage`: others that are there, too.
      * `atStart` and `atEnd` say whether that part reaches the ends of the thread.
      */
-    merge(messages: MountedMessage[], atStart: boolean, atEnd: boolean) {
+    merge(messages: MountedMessage[], atStart: boolean, atEnd: boolean, inPage = new Set<string>()) {
         if (!messages.length) return;
         const known = new Map(this.items.map(item => [item.key, item]));
         const scroll = new ScrollSpace(ScrollSpace.findScroller(messages[0].adapter.element));
-        const mounted = messages.map(({ adapter, value }, i): IndexedMessage => {
+        const mounted = messages.map(({ adapter, value, place }, i): IndexedMessage => {
             const old = known.get(adapter.key);
             return {
                 key: adapter.key,
@@ -79,6 +123,7 @@ class ThreadIndex {
                 offset: old?.offset ?? scroll.offsetOf(adapter.element),
                 gapBefore: i === 0 && !!old?.gapBefore,
                 markdown: old?.markdown ?? null,
+                place: place?.at ?? old?.place,
             };
         });
         const keys = new Set(mounted.map(item => item.key));
@@ -99,7 +144,7 @@ class ThreadIndex {
             if (newTail && after.length && !after[0].gapBefore) after = [];
         } else if (this.items.length) {
             // Jumped to a part of the thread not seen before.
-            const at = this.findInsertion(scroll.offsetOf(messages[0].adapter.element));
+            const at = this.findInsertion(scroll.offsetOf(messages[0].adapter.element), mounted[0].place);
             before = this.items.slice(0, at);
             after = this.items.slice(at);
             mounted[0].gapBefore = before.length > 0;
@@ -114,7 +159,8 @@ class ThreadIndex {
             after = [];
             this.endSeen = true;
         }
-        this.items = [...before.map(ThreadIndex.unmount), ...mounted, ...after.map(ThreadIndex.unmount)];
+        const rest = (item: IndexedMessage) => (inPage.has(item.key) ? item : ThreadIndex.unmount(item));
+        this.items = [...before.map(rest), ...mounted, ...after.map(rest)];
         this.number();
     }
 
@@ -178,7 +224,11 @@ class ThreadIndex {
         }
     }
 
-    private findInsertion(offset: number) {
+    private findInsertion(offset: number, place?: number) {
+        if (place && this.items.some(item => item.place)) {
+            const next = this.items.findIndex(item => (item.place ?? 0) > place);
+            return next < 0 ? this.items.length : next;
+        }
         const at = this.items.findIndex(item => item.offset !== null && item.offset > offset);
         return at < 0 ? this.items.length : at;
     }

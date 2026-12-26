@@ -1,6 +1,6 @@
-# Tagalyst 2: ChatGPT DOM Tools (MV3)
+# Tagalyst 2
 
-A Chrome extension that adds non-destructive UI on chat.openai.com / chatgpt.com to:
+A Chrome extension that adds non-destructive UI to ChatGPT and, if you switch them on, Claude and Gemini to:
 - Collapse/expand any multi-line message with a right-aligned toolbar (each message shows its toolbar + sequential number)
 - Tag and bookmark messages locally with inline editors; annotations and tags are managed via floating dialogs
 - Use the top-right Search + Tags panels (live filters) together with the bottom-right navigation stack to move through a thread
@@ -59,6 +59,7 @@ Note: Tagalyst 1 was not robust in the insane ChatGPT frontend structure. This v
 - `ARCH.md` tracks the ongoing refactor and the next structural steps; skim it when touching internals so new code follows the same dependency flow.
 
 ## Notes
+- **Claude and Gemini** are off at first. Open a chat there, click the extension's icon and choose “Use Tagalyst on …”; Chrome asks for access to that site. Then reload the page. Options lists the sites, and switches them off again. Support is new and built from saved pages; it has not been tried on the live sites yet. “Ask ChatGPT” and the history import are for ChatGPT only.
 - **Library**: click the extension's icon, then “Open library”. It searches the text, titles, tags, notes and highlights of all chats you have opened, with filters, and leads to the message in its chat. Formulas, Mermaid diagrams, tables and SVG are drawn.
   - **Ask ChatGPT** opens a new ChatGPT chat with your question, excerpts that have words of it, and the list of your chats (title, month, start of the first prompt), so that ChatGPT can also find those that use other words. You check it and press send; nothing is sent before that. The list can be switched off.
   - **Documents** puts all messages with the same tag together, in the order you choose, to copy, save as Markdown or print.
@@ -67,14 +68,14 @@ Note: Tagalyst 1 was not robust in the insane ChatGPT frontend structure. This v
 - All data stays on your computer: tags, notes, stars and highlights in `chrome.storage.local`, and the text of the chats you open in a database of the extension, for the search over all chats. Options can turn the texts off and delete them. See [doc/STORAGE.md](doc/STORAGE.md).
 - Marks of older versions are converted on the first start. The old data stays for one version, so you can go back; what you change after the update is not visible in the older version.
 - Whenever ChatGPT exposes `data-message-id` on a message, that id names the message in storage. If it is missing we fall back to a hash of the message text + position.
-- ChatGPT marks messages in one of two ways, and both are supported: `data-message-author-role` with `data-message-id`, and since autumn 2026 `data-chatgpt-search-unit-key`. Everything specific to ChatGPT's page is in `src/sites/chatgpt.ts`; see [doc/SITES.md](doc/SITES.md).
+- ChatGPT marks messages in one of two ways, and both are supported: `data-message-author-role` with `data-message-id`, and since autumn 2026 `data-chatgpt-search-unit-key`. Everything specific to a site's page is in `src/sites/`; see [doc/SITES.md](doc/SITES.md).
 - The support for the 2026 structure was checked with a page saved from the live site in December 2026. If the messages can't be read, the extension's icon shows `!`.
-- Click the icon to see what works on the page. For a report, it copies the page's structure or saves the page with all text replaced by filler. That also works on sites Tagalyst does not support yet, such as Claude and Gemini; the click allows it to read that one tab (permissions `activeTab` and `scripting`). Nothing is sent; look the result over before you pass it on.
+- Click the icon to see what works on the page. For a report, it copies the page's structure or saves the page with all text replaced by filler. That also works on sites Tagalyst does not support; the click allows it to read that one tab (permissions `activeTab` and `scripting`). Nothing is sent; look the result over before you pass it on.
 - ChatGPT unloads messages far from the viewport in long chats. Tagalyst remembers the messages it has seen since the chat was opened: they stay on the overview ruler, in tag counts, in star/tag/search navigation and in the Markdown export. Messages that were never loaded are unknown to it, and until the start of the chat is known, prompts have no numbers and the count reads `12+ prompts`. **#** on the overview ruler loads the whole chat once. The numbers then stay, also for later visits, as long as the texts of opened chats are kept (Options). Imported history does the same. Point at the ruler to see the numbers.
 - This extension never calls private ChatGPT APIs and avoids reparenting nodes, minimizing breakage.
 - When switching chats the extension tears down and rebuilds its UI automatically, so you can move between projects without stale controls.
 - Tests: `npm test` runs the Jest suite. `PUPPETEER_EXECUTABLE_PATH=<Chromium or Chrome for Testing> npm run test:e2e` loads the built extension into a real browser and drives it on synthetic ChatGPT pages (`test/fixtures/`); without the variable these tests are skipped.
-- Page scope: UI injects only on conversation pages (`/c/...`), including project threads; project overview pages skip UI and trigger teardown. Overview ruler filters still apply on valid threads.
+- Page scope: UI injects only on conversation pages (such as `/c/...`), including project threads; project overview pages skip UI and trigger teardown. Overview ruler filters still apply on valid threads.
 - Keyboard: YAML-driven shortcuts (`content/keymap.yaml`) control navigation/collapse/export/search/star; defaults ship in the YAML and fall back to baked-in mappings if the file is unreachable. A shortcut needs exactly its modifiers, so Cmd+C and other browser shortcuts are left alone.
 
 ## Development

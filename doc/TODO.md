@@ -5,12 +5,13 @@ Also see Issues: https://github.com/gregoryyy/tagalyst2/issues
 Bugs / Cleanup
 - Check on the live site whether collapsing frees the room of a turn, and whether the title bar sits well in the page header.
 - Try “Ask ChatGPT” on the live site: whether the message field takes the text, and how long it may be.
-- Add Claude, then Gemini, to `test/simulator/sites/` from saved pages.
+- Try Claude and Gemini on the live sites: toolbars while an answer is written, loading a whole long chat, collapsing, switching between chats.
+- Save a page of Gemini again with 0.14, which keeps the layout.
 - Try the history import with a real export file from ChatGPT.
 - Check on the live site whether the source of a Mermaid diagram is in the page while the drawing is shown; if not, copies contain the drawing.
 
 Next
-- One library for ChatGPT, Claude and Gemini: page layer ([SITES.md](SITES.md)) and storage ([STORAGE.md](STORAGE.md)) exist, with the library page. Next are Claude and Gemini.
+- Ask Claude and Gemini from the library, too.
 - Search by meaning, also to choose the excerpts for a question, and semantic chunks ([STORAGE.md](STORAGE.md#snippets)).
 - History import for Claude and Gemini.
 - After 0.9: remove the keys of schema 2.

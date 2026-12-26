@@ -84,6 +84,7 @@ class ExportController {
     private stripExtensionNodes(root: HTMLElement) {
         root.querySelectorAll(`[${EXT_ATTR}]`).forEach(node => node.remove());
         root.querySelectorAll('button').forEach(node => node.remove());
+        root.querySelectorAll('*').forEach(node => { if (sitePage.isSkipped(node)) node.remove(); });
         root.querySelectorAll('svg').forEach(node => { if (!MarkdownSerializer.isDrawing(node)) node.remove(); });
     }
 } // ExportController

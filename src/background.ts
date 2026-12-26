@@ -35,8 +35,7 @@ declare function importScripts(...paths: string[]): void;
     const openChat = async (url: string, target: unknown) => {
         const chat = parseChat(url);
         if (!chat) throw new Error('Not the address of a chat');
-        const patterns = SITES[chat.site!].hosts.map(host => `https://${host}/*`);
-        const open = (await api.tabs.query({ url: patterns })).find((tab: any) => {
+        const open = (await api.tabs.query({ url: sitePatterns(chat.site!) })).find((tab: any) => {
             const other = parseChat(tab.url || '');
             return other?.site === chat.site && other?.chatId === chat.chatId;
         });
@@ -73,6 +72,27 @@ declare function importScripts(...paths: string[]): void;
         const question = (await api.storage.session.get(key))[key];
         return question?.site === site ? question.text : null;
     };
+
+    /**
+     * Starts the extension on the optional sites to which Chrome gives access, and only there. Chrome
+     * forgets this with every update of the extension.
+     */
+    const startOnSites = async () => {
+        const [{ js, css, run_at: runAt }] = api.runtime.getManifest().content_scripts;
+        const running = new Set((await api.scripting.getRegisteredContentScripts()).map(({ id }: any) => id));
+        for (const site of Object.keys(SITES).filter(name => SITES[name].optional)) {
+            const allowed = await api.permissions.contains({ origins: sitePatterns(site) });
+            if (allowed && !running.has(site)) await api.scripting.registerContentScripts([{ id: site, matches: sitePatterns(site), js, css, runAt }]);
+            if (!allowed && running.has(site)) await api.scripting.unregisterContentScripts({ ids: [site] });
+        }
+    };
+    // One after the other: two at the same time would both register.
+    let starting: Promise<void> = Promise.resolve();
+    const updateSites = () => {
+        starting = starting.then(startOnSites).catch(err => console.error('[tagalyst] sites', err));
+    };
+    [api.runtime.onInstalled, api.runtime.onStartup, api.permissions.onAdded, api.permissions.onRemoved]
+        .forEach(event => event.addListener(updateSites));
 
     api.tabs.onRemoved.addListener((tabId: number) => { api.storage.session.remove([`ask:${tabId}`, `jump:${tabId}`]); });
 

@@ -1,0 +1,22 @@
+{
+  "origin": "https://gemini.google.com",
+  "path": "/app/",
+  "title": "{chat} title - Google Gemini",
+  "source": "Structure of a page saved in December 2026 with the extension. Text and ids are made up. How older messages are fetched is a guess, and the real page may not unload any.",
+  "main": {
+    "tag": "chat-window",
+    "attributes": {}
+  },
+  "scroller": {
+    "data-test-id": "chat-history-container",
+    "class": "chat-history"
+  },
+  "reversed": false,
+  "content": {},
+  "turn": {},
+  "header": "<top-bar-actions class=\"header\"><div class=\"left-section\"></div><div class=\"right-section\"><button aria-label=\"Open menu for conversation actions.\">...</button></div></top-bar-actions>",
+  "list": "<conversations-list data-test-id=\"all-conversations\"><a href=\"/app/{chat}\"><span class=\"title-text\">{chat} title</span></a><a href=\"/app/00000000other\"><span class=\"title-text\">other title</span></a></conversations-list>",
+  "composer": "<fieldset><rich-textarea><div class=\"ql-editor\" contenteditable=\"true\" role=\"textbox\"></div></rich-textarea></fieldset>",
+  "user": "<div class=\"conversation-container\" id=\"{turn}\"><user-query><div class=\"query-text\"><h5 class=\"cdk-visually-hidden sr-only\">You said {text}</h5><p class=\"query-text-line\"><span>{text}</span></p></div><button>Edit</button></user-query>",
+  "assistant": "<model-response><h2 class=\"sr-only\">Gemini said</h2><message-content id=\"message-content-id-r_{turn}\"><div class=\"markdown\">{html}<p>Cited.<source-footnote><sup>1</sup></source-footnote></p></div></message-content><button>Copy</button></model-response></div>"
+}

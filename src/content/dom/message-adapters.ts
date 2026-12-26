@@ -38,16 +38,18 @@ class DomMessageAdapter implements MessageAdapter {
      */
     getText(): string {
         if (this.textCache !== null) return this.textCache;
-        const walker = this.element.ownerDocument.createTreeWalker(this.element, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
-            acceptNode: node => node.nodeType === 1 && ((node as Element).hasAttribute(EXT_ATTR) || (node as Element).localName === 'style')
-                ? NodeFilter.FILTER_REJECT
-                : NodeFilter.FILTER_ACCEPT,
+        const isText = (el: Element) => !el.hasAttribute(EXT_ATTR) && el.localName !== 'style' && !sitePage.isSkipped(el);
+        const sources = sitePage.textRoots(this.element).map(root => {
+            const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+                acceptNode: node => (node.nodeType === 1 && !isText(node as Element) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+            });
+            let source = '';
+            while (walker.nextNode()) {
+                if (walker.currentNode.nodeType === 3) source += walker.currentNode.nodeValue;
+            }
+            return source;
         });
-        let source = '';
-        while (walker.nextNode()) {
-            if (walker.currentNode.nodeType === 3) source += walker.currentNode.nodeValue;
-        }
-        this.textCache = Utils.normalizeText(source);
+        this.textCache = Utils.normalizeText(sources.join(' '));
         return this.textCache;
     }
 

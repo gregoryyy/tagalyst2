@@ -23,8 +23,8 @@ class PageReport {
         + 'true turn type unit up upgrade upload user vertical view virtual voice web window work wrapper write x y you'
     ).split(' '));
     private static readonly uuid = /([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})/i;
-    private static readonly personalName = /mail|name|phone|^data-user$|user-?id|account|avatar|href|src|url|value|content$|label$|title$/;
-    private static readonly keptAttributes = /^(id|class|style|role|type|dir|lang|hidden|open|disabled|contenteditable|tabindex|colspan|rowspan|start|encoding|width|height|viewbox|aria-.*|data-.*)$/;
+    private static readonly personalName = /mail|name|phone|^data-user$|user-?id|account|avatar|href|src|url|value|content$|label$|title$|country|locale/;
+    private static readonly keptAttributes = /^(id|class|style|role|type|dir|lang|hidden|open|disabled|contenteditable|tabindex|colspan|rowspan|start|encoding|width|height|viewbox|aria-.*|data-.*|_ng(content|host)-.*)$/;
     private static readonly labelAttributes = /^(aria-label|aria-description|aria-roledescription|title|alt|placeholder|aria-placeholder|aria-valuetext)$/;
     private static readonly maxCss = 5_000_000;
 
@@ -61,8 +61,9 @@ class PageReport {
         const root = this.copy(document.documentElement, doc) as HTMLElement;
         const head = root.querySelector('head') || root.insertBefore(doc.createElement('head'), root.firstChild);
         head.replaceChildren();
+        const siteName = sitePage.site.tabLabel || sitePage.site.label;
         const title = doc.createElement('title');
-        title.textContent = document.title.split(sitePage.site.label).map(part => this.filler(part)).join(sitePage.site.label);
+        title.textContent = document.title.split(siteName).map(part => this.filler(part)).join(siteName);
         const style = doc.createElement('style');
         style.textContent = this.css().replace(/<\//g, '<\\/');
         const charset = doc.createElement('meta');
@@ -165,8 +166,12 @@ class PageReport {
     private path(path: string) {
         return path.split(PageReport.uuid).map((part, i) => {
             if (i % 2) return this.identifier(part);
-            return part.replace(/[\p{L}\p{N}]+/gu, token => {
-                if (PageReport.vocabulary.has(token.toLowerCase())) return token;
+            // After an id comes the name of what it is, which can be made of known words.
+            let named = false;
+            return part.replace(/\/|[\p{L}\p{N}]+/gu, token => {
+                if (token === '/') { named = false; return token; }
+                if (/\p{N}/u.test(token) && token.length >= 10) named = true;
+                else if (PageReport.vocabulary.has(token.toLowerCase())) return named ? this.filler(token) : token;
                 return /\p{N}/u.test(token) && token.length >= 10 ? this.identifier(token) : this.filler(token);
             });
         }).join('');

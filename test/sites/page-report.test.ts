@@ -8,12 +8,18 @@ const PAGE = `
 <nav aria-label="Chat history"><a href="/g/g-p-68a1b2c3d4e5f607-merger-plan/c/${CHAT}" title="Zanzibar merger">Zanzibar merger</a>
 <button aria-label="Open options for Zanzibar" data-testid="history-item-0-options"></button>
 <img src="https://cdn.example.com/u/jsmith.png" alt="Jo Smith" data-username="jsmith"></nav>
-<main data-project="zanzibar-merger">
+<main data-project="zanzibar-merger" data-ip-country="Zanzibar">
 <div data-message-author-role="user" data-message-id="${MESSAGE}" class="text-base ext-starred"><div class="whitespace-pre-wrap">Zanzibar costs 4711 euros, ask jo@example.com 🙂 Überweisung</div></div>
 <div data-message-author-role="assistant" data-message-id="${MESSAGE.replace('7be', '8ce')}"><div class="markdown">
 <a href="https://zanzibar.example.com/secret?q=4711">source</a><pre>token=hunter2</pre></div></div>
 <form><textarea id="prompt-textarea" placeholder="Message Zanzibar">Draft about Zanzibar</textarea><input value="hunter2"></form>
 <script>window.user = "jsmith"</script><div data-ext="1">Zanzibar tag</div></main>`;
+
+it('replaces the name of a project even if it is a word of user interfaces', () => {
+    history.replaceState({}, '', `/g/g-p-68a1b2c3d4e5f607-canvas-chat/c/${CHAT}`);
+    const [first] = new PageReport().structure().split('\n');
+    expect(first).toMatch(/\/g\/g-p-id\d+-xxxxxx-xxxx\/c\//);
+});
 
 describe('PageReport', () => {
     beforeEach(() => {

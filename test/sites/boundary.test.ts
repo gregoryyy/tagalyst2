@@ -26,7 +26,10 @@ it('starts on exactly the hosts that are defined', () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8'));
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const { siteDefinitions } = require('../test-exports');
-    const hosts = siteDefinitions.flatMap((site: any) => site.hosts.map((host: string) => `https://${host}/*`)).sort();
-    expect([...manifest.host_permissions].sort()).toEqual(hosts);
-    expect([...manifest.content_scripts[0].matches].sort()).toEqual(hosts);
+    const hosts = (optional: boolean) => siteDefinitions.filter((site: any) => !!site.optional === optional)
+        .flatMap((site: any) => site.hosts.map((host: string) => `https://${host}/*`)).sort();
+    expect([...manifest.host_permissions].sort()).toEqual(hosts(false));
+    expect([...manifest.content_scripts[0].matches].sort()).toEqual(hosts(false));
+    expect([...manifest.optional_host_permissions].sort()).toEqual(hosts(true));
+    expect([...manifest.web_accessible_resources[0].matches].sort()).toEqual([...hosts(false), ...hosts(true)].sort());
 });
