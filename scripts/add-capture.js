@@ -86,7 +86,7 @@ async function main([from, to]) {
         source = anonymous(source);
         source = mixer([source])(source);
     } else {
-        // Marks of Angular's styles; pages saved before 0.14 have them in the rules but not on the elements.
+        // Marks of Angular's styles; pages saved before 0.8.6 have them in the rules but not on the elements.
         // Rules with nothing but a mark are lost, since they would now fit everything.
         if (!/<\w[^>]* _ng(content|host)/.test(source.slice(source.indexOf('</style>')))) {
             source = source.replace(/(?<=[\w\])-])\[_ng(content|host)[\w-]*\]/g, '').replace(/\[_ng(content|host)[\w-]*\]/g, '[data-lost]');

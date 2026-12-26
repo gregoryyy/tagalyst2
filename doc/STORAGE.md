@@ -41,7 +41,7 @@ snippetStrategies.chars = { split: (text, size) => [{ start: 0, end: 300 }, …]
 ```
 
 - `logic` joins whole Markdown blocks (heading with its paragraph, list, table, code, formula) up to the size. `chars` cuts after a number of characters.
-- The setting names the method and the size: `snippetStrategy` and `snippetSize`. Options shows both. Installations from before 0.10 keep `chars` until it is changed there.
+- The setting names the method and the size: `snippetStrategy` and `snippetSize`. Options shows both. Installations from before 0.8.2 keep `chars` until it is changed there.
 - A method may return a promise, so one that asks a model fits in.
 - A mark keeps its first snippet and the name of the method that made it. When the setting changes, the worker makes all of them again from the stored texts. Marks whose text is not stored follow when their chat is next opened.
 - Snippets of whole chats, for search, are not stored. The search makes them when it needs them, or keeps an index that can be thrown away.

@@ -40,7 +40,7 @@ class KnownChatService {
                 path.unshift(before);
                 at = before;
             }
-            // Versions before 0.12 could take the first loaded message for the start. A history knows it.
+            // Versions before 0.8.4 could take the first loaded message for the start. A history knows it.
             const toStart = !!at?.lasting && at.prev === null && (!!at.start || !at.hash);
             if (path.length || toStart) this.index.connect(key, path.map(text => this.toItem(text, chat)), toStart);
         });

@@ -6,7 +6,7 @@ Bugs / Cleanup
 - Check on the live site whether collapsing frees the room of a turn, and whether the title bar sits well in the page header.
 - Try “Ask AI” on the live sites: whether the message fields take the text, and how long it may be. The pages where Claude and Gemini start a new chat have not been seen yet.
 - Try Claude and Gemini on the live sites: toolbars while an answer is written, loading a whole long chat, collapsing, switching between chats.
-- Save a page of Gemini again with 0.14, which keeps the layout.
+- Save a page of Gemini again with 0.8.6 or later, which keeps the layout.
 - Try “Read my chats” on the live sites: whether the lists load to the end (Claude's page `/chats` has not been seen yet), whether chats load in a window that is not in front, and whether 12 to 20 seconds between chats are enough.
 - Try the history import with a real export file from ChatGPT.
 - Check on the live site whether the source of a Mermaid diagram is in the page while the drawing is shown; if not, copies contain the drawing.
@@ -17,7 +17,7 @@ Next
 - Read the lists of chats on ChatGPT's project pages, too.
 - Read chats again that have grown elsewhere; now only opening them updates them.
 - The library page holds all texts in memory. Load them in parts if that gets too much.
-- After 0.9: remove the keys of schema 2.
+- After the 0.8 versions: remove the keys of schema 2.
 - More sites: a file in `src/sites/` each ([SITES.md](SITES.md)).
 - UI on project overviews. (Issues: #12)
 - Performance tuning under large threads; smooth scroll/navigation and highlight rendering. (Issues: #10)

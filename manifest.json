@@ -1,7 +1,7 @@
 {
     "name": "Tagalyst 2",
     "description": "Library, marks, search and overview for chats in ChatGPT, Claude and Gemini",
-    "version": "0.16.0",
+    "version": "0.8.8",
     "manifest_version": 3,
     "minimum_chrome_version": "114",
     "permissions": [
