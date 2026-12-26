@@ -1,0 +1,12 @@
+{
+  "origin": "https://chatgpt.com",
+  "path": "/c/",
+  "source": "Public bug reports of other extensions; replace with a page saved by the extension.",
+  "scroller": { "data-app-action-timeline-scroll": "" },
+  "reversed": true,
+  "header": "<header><button aria-label=\"Model selector\">Model</button></header>",
+  "list": "<nav aria-label=\"History\"><a href=\"/c/{chat}\">{chat} title</a></nav>",
+  "composer": "<form><div id=\"prompt-textarea\" contenteditable=\"true\"></div></form>",
+  "user": "<div data-chatgpt-search-unit-key=\"{turn}:user\" data-chatgpt-search-message-ids=\"{id}\"><h5 class=\"sr-only\">You said:</h5><div data-user-message-bubble=\"true\">{text}</div></div>",
+  "assistant": "<div data-chatgpt-search-unit-key=\"{turn}:assistant\"><h5 class=\"sr-only\">ChatGPT said:</h5><div data-markdown-text-style=\"assistant-message\" data-chatgpt-selection-message-id=\"{id}\">{html}</div></div>"
+}

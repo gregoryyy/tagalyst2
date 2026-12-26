@@ -92,9 +92,10 @@ class ToolbarController {
         const exportAllBtn = box.querySelector<HTMLButtonElement>('#ext-export-all');
         const exportStarredBtn = box.querySelector<HTMLButtonElement>('#ext-export-starred');
 
-        if (jumpFirstBtn) jumpFirstBtn.onclick = () => this.scrollToNode(container, 0, 'start');
+        if (jumpFirstBtn) jumpFirstBtn.onclick = () => { if (!this.scrollToEnd(container, 'start')) this.scrollToNode(container, 0, 'start'); };
         if (jumpLastBtn) {
             jumpLastBtn.onclick = () => {
+                if (this.scrollToEnd(container, 'end')) return;
                 const nodes = this.threadDom.getNavigationNodes(container);
                 if (!nodes.length) return;
                 this.scrollToNode(container, nodes.length - 1, 'end', nodes);
@@ -130,6 +131,14 @@ class ToolbarController {
         shadowHostService.removeById('ext-page-controls');
         focusController.setPageControls(null);
         document.querySelectorAll('.ext-toolbar-row').forEach(row => row.remove());
+    }
+
+    /** Where only a part of the chat is loaded, the first message in the page is not the first of the chat. */
+    private scrollToEnd(container: HTMLElement, end: 'start' | 'end') {
+        const scroll = new ScrollSpace(ScrollSpace.findScroller(container));
+        if (!sitePage.unloadsMessages(scroll.el)) return false;
+        scroll.scrollTo(end === 'start' ? 0 : scroll.height, 'auto');
+        return true;
     }
 
     private scrollToNode(container: HTMLElement, idx: number, block: ScrollLogicalPosition = 'start', list?: HTMLElement[]) {

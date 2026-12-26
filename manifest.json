@@ -1,7 +1,7 @@
 {
     "name": "Tagalyst 2",
     "description": "ChatGPT content management and search, branch ruler nav",
-    "version": "0.11.0",
+    "version": "0.12.0",
     "manifest_version": 3,
     "minimum_chrome_version": "114",
     "permissions": [
@@ -31,6 +31,7 @@
                 "content/sites/current.js",
                 "content/content/services/storage.js",
                 "content/content/services/chat-texts.js",
+                "content/content/services/known-chat.js",
                 "content/content/services/jump.js",
                 "content/content/services/render-scheduler.js",
                 "content/content/services/transcript.js",

@@ -65,7 +65,7 @@ historyFormats.push((() => {
             const ordinal = places.get(name);
             texts.push({
                 chat: key, key: name, role, lasting: true, text, hash: '', prefix: plain.slice(0, 120),
-                ...(ordinal === undefined ? {} : { ordinal }), prev: previous(id), savedAt: time, updatedAt: time,
+                ...(ordinal === undefined ? {} : { ordinal }), prev: previous(id), ...(previous(id) === null ? { start: true } : {}), savedAt: time, updatedAt: time,
             });
         });
         if (!texts.length) return null;

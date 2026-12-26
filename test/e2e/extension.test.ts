@@ -819,17 +819,31 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
             await until(async () => /^My draft\n+Answer the question[\s\S]*<excerpt 1>[\s\S]*My question: Which needles/.test(await field() || ''), true, 8000);
             expect(await field()).not.toContain('<excerpt 2>');
 
-            // Typing in the search field goes back to searching.
+            // Without any words in common, ChatGPT still gets the question and the list of chats.
             await until(waiting, 0, 8000);
-            await library.focus('#query');
-            await library.keyboard.type('x');
+            await library.$eval('#ask-question', (el: HTMLTextAreaElement) => { el.value = ''; });
+            await library.type('#ask-question', 'Zyxwv?');
+            await until(() => library.$$eval('#ask-sources article', (els: Element[]) => els.length), 0);
+            await page.close();
+            const opened = new Promise<any>(resolve => browser.once('targetcreated', resolve));
+            await library.bringToFront();
+            await library.focus('#ask-question');
+            await library.keyboard.press('Enter');
+            await prepare(await (await opened).page());
+            await page.goto('https://chatgpt.com/');
+            await until(async () => (await field() || '').trim().endsWith('My question: Zyxwv?'), true, 8000);
+            expect((await field())!.split('</chats>')[0].split('<chats>')[1]).toContain('- alpha title (');
+
+            await until(waiting, 0, 8000);
+            await library.bringToFront();
+            await library.click('#ask-close');
             await until(() => library.$eval('#ask', (el: HTMLElement) => el.hidden), true);
             expect(errors).toEqual([]);
             expect(failed).toEqual([]);
         } finally {
             await library.close();
         }
-    });
+    }, 60000);
 
     it('leads from the library to the message, in the open tab or a new one', async () => {
         await setStorage({ '-c-alpha:a-a3': { starred: true } });
@@ -1085,7 +1099,7 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
             // Nothing marked: say so, and leave the clipboard alone.
             await page.evaluate(() => navigator.clipboard.writeText('before'));
             await click('#ext-export-starred');
-            await until(() => text('#ext-notice'), 'Nothing copied: no message is marked.');
+            await until(() => text('#ext-notice'), 'Nothing copied: no message is marked. Star some, choose a tag or search first.');
             expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('before');
 
             await click(`${a} .ext-focus-button`);
@@ -1187,6 +1201,87 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
             await jump({ keys: ['gone'], ranks: { [uuid(100, 'user')]: -1, [uuid(100, 'assistant')]: 1 } });
             await until(async () => /not in the chat any more/.test(await text('#ext-notice') || ''), true, 5000);
             expect(errors).toEqual([]);
+        });
+
+        const simulate = async (id: string, options: string) => {
+            page = await browser.newPage();
+            await page.setViewport({ width: 1280, height: 900 });
+            errors = [];
+            page.on('pageerror', (err: Error) => errors.push(String(err)));
+            // eslint-disable-next-line @typescript-eslint/no-var-requires
+            const simulator = require('../../scripts/simulate.js');
+            await simulator.serve(page, simulator.page('chatgpt'));
+            await page.goto(`https://chatgpt.com/c/${id}?${options}`);
+            await until(allHaveToolbars, true);
+        };
+
+        it('simulator: numbers the overview after one loading, keeps them, and never moves the marks', async () => {
+            await options.evaluate(() => (globalThis as any).chrome.runtime.sendMessage({ type: 'texts.clear' }));
+            await simulate('sim', 'n=50&batch=10');
+            expect((await ruler()).labels).toEqual([]);
+            await click('.ext-overview-load');
+            await until(() => text('#ext-notice'), 'The chat has 50 prompts. Their numbers are kept for the next visit.', 20000);
+            const labels = (await ruler()).labels;
+            expect(labels.length).toBeGreaterThan(20);
+            await until(async () => (await texts()).filter(t => t.chat === 'chat:chatgpt:sim').length, 100, 6000);
+            await page.close();
+
+            await simulate('sim', 'n=50&batch=10');
+            await until(() => text('.ext-thread-meta-length'), '50 prompts');
+            const before = await ruler();
+            expect(before.labels.length).toBeGreaterThan(20);
+            expect(before.view.top + before.view.height).toBeGreaterThan((before.bottom - before.top) * 0.95);
+            // Older parts arrive and heights are corrected.
+            for (let i = 0; i < 12; i++) {
+                await page.evaluate(() => { document.querySelector('.scroller')!.scrollTop -= 800; });
+                await sleep(250);
+            }
+            expect((await ruler()).labels).toEqual(before.labels);
+            expect((await ruler()).view.top).toBeLessThan(before.view.top - 20);
+            expect(errors).toEqual([]);
+        }, 60000);
+
+        it('simulator: collapses and expands also what is not loaded, in place', async () => {
+            await simulate('fold', 'n=40');
+            const open = () => page.evaluate(() => {
+                const all = Array.from(document.querySelectorAll<HTMLElement>('[data-chatgpt-search-unit-key]'));
+                const seen = all.find(el => el.getBoundingClientRect().bottom > 120);
+                return { open: all.filter(el => !el.classList.contains('ext-collapsed')).length, all: all.length, at: seen?.dataset.chatgptSearchUnitKey };
+            });
+            await scrollTo(0.5);
+            await sleep(600);
+            const { at } = await open();
+            await click('#ext-collapse-all');
+            // The site fills the free room in several steps.
+            await until(async () => { const { open: n, at: now } = await open(); return [n, now]; }, [0, at]);
+            await sleep(2600);
+            expect(await open()).toMatchObject({ open: 0, at });
+            // Its text can be read, not only its toolbar.
+            expect(await page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>('.ext-collapsed [data-user-message-bubble]')).every(el =>
+                el.getBoundingClientRect().top + 15 < el.closest('.ext-collapsed')!.getBoundingClientRect().bottom))).toBe(true);
+            await scrollTo(0.2);
+            await sleep(600);
+            await until(async () => (await open()).open, 0);
+            await click('#ext-expand-all');
+            await sleep(2600);
+            await scrollTo(0.6);
+            await sleep(600);
+            await until(async () => { const s = await open(); return s.all > 0 && s.open === s.all; }, true);
+            // Nothing marked: say so instead of doing nothing.
+            await click('#ext-collapse-unstarred');
+            await until(() => text('#ext-notice'), 'No message is marked. Star some, choose a tag or search first.');
+            expect(errors).toEqual([]);
+        });
+
+        it('simulator: offers a button when the browser refuses the clipboard', async () => {
+            await simulate('copy', 'n=6');
+            const session = await page.createCDPSession();
+            await session.send('Browser.setPermission', { permission: { name: 'clipboard-write' }, setting: 'denied', origin: 'https://chatgpt.com' });
+            await click('#ext-export-all');
+            await until(async () => /^The text is ready\./.test(await text('#ext-notice') || ''), true, 15000);
+            await session.send('Browser.setPermission', { permission: { name: 'clipboard-write' }, setting: 'granted', origin: 'https://chatgpt.com' });
+            await click('#ext-notice button');
+            await until(() => text('#ext-notice'), 'Copied 12 messages.');
         });
 
         it('jumps from the overview to any place', async () => {

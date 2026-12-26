@@ -10,12 +10,14 @@ type IndexedMessage = {
     mounted: boolean;
     value: MessageValue;
     pairIndex: number;
-    /** Center of the message, as ScrollSpace.offsetOf gives it; null until measured. */
+    /** Center of the message, as ScrollSpace.offsetOf gives it; null until it was in the page. */
     offset: number | null;
     /** Messages may be missing between this one and the previous. */
     gapBefore: boolean;
     /** Kept for messages the site may unload, so that they can still be exported. */
     markdown: string | null;
+    /** Comes from the library and has not been in the page yet. */
+    stored?: boolean;
 };
 
 type MountedMessage = { adapter: MessageAdapter; value: MessageValue };
@@ -26,15 +28,18 @@ type MountedMessage = { adapter: MessageAdapter; value: MessageValue };
  * on this list instead of the DOM.
  */
 class ThreadIndex {
-    private static readonly detached = document.createElement('div');
+    static readonly detached = document.createElement('div');
     items: IndexedMessage[] = [];
     private startSeen = false;
+    /** The last known message is the last one of the thread. */
+    endSeen = false;
 
     constructor(private readonly toMarkdown: (adapter: MessageAdapter) => string = () => '') { }
 
     reset() {
         this.items = [];
         this.startSeen = false;
+        this.endSeen = false;
     }
 
     /** True when no message can be missing before or between the known ones. */
@@ -86,6 +91,8 @@ class ThreadIndex {
             after = this.items.slice(last + 1);
             // New messages in front of a gap: it is now before the first of them.
             if (before.length && !known.has(mounted[0].key)) mounted[0].gapBefore = this.items[hits[0]].gapBefore;
+            // There is more before what looked like the start.
+            if (!before.length && !known.has(mounted[0].key)) this.startSeen = false;
             // Something else now follows a message whose successor was known: an edited prompt
             // or a regenerated answer started a new branch, and the old tail is gone.
             const newTail = mounted[mounted.length - 1].key !== this.items[last].key;
@@ -103,13 +110,42 @@ class ThreadIndex {
             mounted[0].gapBefore = false;
             this.startSeen = true;
         }
-        if (atEnd) after = [];
+        if (atEnd) {
+            after = [];
+            this.endSeen = true;
+        }
         this.items = [...before.map(ThreadIndex.unmount), ...mounted, ...after.map(ThreadIndex.unmount)];
+        this.number();
+    }
+
+    private number() {
         let pair = -1;
         this.items.forEach(item => {
             if (item.role === 'user' || pair < 0) pair += 1;
             item.pairIndex = pair;
         });
+    }
+
+    /** The messages before which others may be missing. */
+    gaps(): string[] {
+        return this.items.filter((item, i) => (i === 0 ? !this.startSeen : item.gapBefore)).map(({ key }) => key);
+    }
+
+    /** Puts what is known to come before a message there. `toStart`: that is all there is before it. */
+    connect(key: string, path: IndexedMessage[], toStart: boolean) {
+        const at = this.items.findIndex(item => item.key === key);
+        if (at < 0) return;
+        const known = new Map(this.items.map(item => [item.key, item]));
+        const onPath = new Set(path.map(item => item.key));
+        const between = path.map(item => ({ ...(known.get(item.key) || item), gapBefore: false }));
+        const before = toStart ? [] : this.items.slice(0, at).filter(item => !onPath.has(item.key));
+        const rest = this.items.slice(at).filter(item => !onPath.has(item.key));
+        if (between.length || toStart) rest[0].gapBefore = false;
+        const overlap = path.length ? known.get(path[0].key) : undefined;
+        if (between.length && !toStart) between[0].gapBefore = overlap ? overlap.gapBefore : before.length > 0;
+        this.items = [...before, ...between, ...rest];
+        if (toStart) this.startSeen = true;
+        this.number();
     }
 
     /** Call where messages get unloaded: afterwards their formatting is out of reach. */
@@ -132,16 +168,18 @@ class ThreadIndex {
         if (first < 0) return;
         let limit = this.items[first].offset!;
         for (let i = first - 1; i >= 0; i--) {
-            limit = this.items[i].offset = Math.min(this.items[i].offset ?? limit, limit);
+            const { offset } = this.items[i];
+            if (offset !== null) limit = this.items[i].offset = Math.min(offset, limit);
         }
         limit = this.items[first].offset!;
         for (let i = first + 1; i < this.items.length; i++) {
-            limit = this.items[i].offset = Math.max(this.items[i].offset ?? limit, limit);
+            const { offset } = this.items[i];
+            if (offset !== null) limit = this.items[i].offset = Math.max(offset, limit);
         }
     }
 
     private findInsertion(offset: number) {
-        const at = this.items.findIndex(item => (item.offset ?? 0) > offset);
+        const at = this.items.findIndex(item => item.offset !== null && item.offset > offset);
         return at < 0 ? this.items.length : at;
     }
 

@@ -90,7 +90,7 @@ namespace Utils {
     }
 
     /** Shows a short message over the page. */
-    export function notify(text: string) {
+    export function notify(text: string, action?: { label: string; run(): void }) {
         shadowHostService.removeById('ext-notice');
         const notice = document.createElement('div');
         notice.id = 'ext-notice';
@@ -98,7 +98,13 @@ namespace Utils {
         notice.textContent = text;
         markExtNode(notice);
         shadowHostService.append(notice);
-        setTimeout(() => notice.remove(), 6000);
+        if (action) {
+            const button = document.createElement('button');
+            button.textContent = action.label;
+            button.addEventListener('click', () => { notice.remove(); action.run(); });
+            notice.append(button);
+        }
+        setTimeout(() => notice.remove(), action ? 120000 : 6000);
     }
 
     /**

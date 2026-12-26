@@ -12,6 +12,7 @@ type StoreCommand =
     | { type: 'mark.locate'; chat: ChatRef; mark: string; key: string }
     | { type: 'chat.update'; chat: ChatRef; change: ValueChange }
     | { type: 'chat.texts'; chat: ChatRef; messages: MessageFacts[] }
+    | { type: 'chat.known'; chat: ChatRef }
     | { type: 'storage.import'; data: unknown; replace: boolean }
     | { type: 'texts.import'; texts: TextRecord[]; replace: boolean }
     | { type: 'doc.update'; label: string; value: { title?: string; order?: string[] } }
@@ -28,7 +29,7 @@ type CommandSource = { own: true } | { own: false; site: string; origin: string 
 class TagalystStore {
     private queue: Promise<unknown> = Promise.resolve();
 
-    constructor(private readonly texts: Pick<TextStore, 'save' | 'merge' | 'get' | 'clear'>, private readonly now = () => Date.now()) { }
+    constructor(private readonly texts: Pick<TextStore, 'save' | 'merge' | 'get' | 'ofChat' | 'clear'>, private readonly now = () => Date.now()) { }
 
     handle(command: StoreCommand, source: CommandSource): Promise<unknown> {
         const task = this.queue.then(async () => {
@@ -65,6 +66,7 @@ class TagalystStore {
             case 'mark.update': return this.updateMark(this.locate(command.chat, source), command.message, command.change);
             case 'mark.locate': return this.locateMark(this.locate(command.chat, source), command.mark, command.key);
             case 'chat.update': return this.updateChat(this.locate(command.chat, source), command.change);
+            case 'chat.known': return this.texts.ofChat(this.locate(command.chat, source).key);
             case 'chat.texts': return this.saveTexts(this.locate(command.chat, source), command.messages);
         }
         if (!source.own) throw new Error(`${(command as any).type} is not allowed here`);

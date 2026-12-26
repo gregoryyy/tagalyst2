@@ -78,6 +78,11 @@ class StorageService {
         await this.send({ type: 'ask.done' });
     }
 
+    /** What the library has of this chat. */
+    async readTexts(threadKey: string): Promise<TextRecord[]> {
+        return (await this.send({ type: 'chat.known', chat: this.chatRef(threadKey) }) as TextRecord[] | null) || [];
+    }
+
     async saveTexts(threadKey: string, messages: MessageFacts[]) {
         await this.send({ type: 'chat.texts', chat: this.chatRef(threadKey), messages });
     }
@@ -117,7 +122,7 @@ class StorageService {
         return grown.length === 1 ? grown[0].i : -1;
     }
 
-    describe(adapter: MessageAdapter, place: { ordinal?: number; prev?: string | null; text?: string } = {}): MessageFacts {
+    describe(adapter: MessageAdapter, place: { ordinal?: number; prev?: string | null; start?: boolean; text?: string } = {}): MessageFacts {
         const plain = adapter.getText();
         return {
             key: adapter.key,

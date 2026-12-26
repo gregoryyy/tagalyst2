@@ -5,6 +5,7 @@ Also see Issues: https://github.com/gregoryyy/tagalyst2/issues
 Bugs / Cleanup
 - Check the 2026 page structure on the live site (icon → Save page without its text, then add the page to `test/fixtures/sites/chatgpt/`), above all the chat list, the page header and the message ids.
 - Try “Ask ChatGPT” on the live site: whether the message field takes the text, and how long it may be.
+- Make `test/simulator/sites/chatgpt.json` match a page saved from the live site; then add Claude, Gemini and others.
 - Try the history import with a real export file from ChatGPT.
 - Check on the live site whether the source of a Mermaid diagram is in the page while the drawing is shown; if not, copies contain the drawing.
 

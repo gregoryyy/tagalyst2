@@ -102,6 +102,7 @@ const threadRenderService = new ThreadRenderService(
     threadMetadataController,
     threadIndex,
     new ChatTextService(storageService, threadIndex),
+    new KnownChatService(storageService, threadIndex),
 );
 threadRenderServiceRef = threadRenderService;
 
@@ -217,6 +218,7 @@ class PageController {
         this.container = container;
         this.threadId = threadId;
         this.threadKey = sitePage.threadKey();
+        threadActions.startThread(threadId);
         this.firstMessageId = sitePage.messageId(ThreadDom.defaultEnumerateMessages(container)[0] || null);
         threadRenderService.attach({
             container,

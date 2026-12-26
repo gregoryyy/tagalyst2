@@ -1,14 +1,5 @@
 /// <reference path="../shared/records.ts" />
 
-/** The text of one message. Facts only; ranking, filters and snippets are made from them when needed. */
-type TextRecord = MessageFacts & {
-    /** Key of the chat's record. */
-    chat: string;
-    /** When this message was first and last saved. */
-    savedAt: number;
-    updatedAt: number;
-};
-
 /** The texts of the chats that were opened, in a database of the extension. */
 class TextStore {
     private db: Promise<IDBDatabase> | null = null;

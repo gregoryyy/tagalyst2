@@ -80,4 +80,39 @@ describe('ThreadIndex', () => {
         index.place(new Map([['a1', 300]]));
         expect(index.items.map((item: any) => item.offset)).toEqual([10, 300, 300]);
     });
+
+    const stored = (...names: string[]) => names.map(key => ({
+        key, role: key[0] === 'u' ? 'user' : 'assistant', adapter: adapter(key), mounted: false, stored: true,
+        value: {}, pairIndex: 0, offset: null, gapBefore: false, markdown: key,
+    }));
+
+    it('takes what is stored for the part that is not loaded', () => {
+        index.merge(part('u3', 'a3'), false, true);
+        expect(index.gaps()).toEqual(['u3']);
+        index.connect('u3', stored('u1', 'a1', 'u2', 'a2'), true);
+        expect(keys(index)).toBe('u1 a1 u2 a2 u3 a3');
+        expect(index.complete).toBe(true);
+        expect(index.get('u3').pairIndex).toBe(2);
+        // Not measured is not a place.
+        index.place(new Map([['u3', 500], ['a3', 600]]));
+        expect(index.items.map((item: any) => item.offset)).toEqual([null, null, null, null, 500, 600]);
+    });
+
+    it('fills a gap with stored messages and keeps what it has', () => {
+        index.merge(part('u1', 'a1'), true, false);
+        index.merge(part('u3', 'a3'), false, true);
+        expect(index.complete).toBe(false);
+        index.connect('u3', stored('a1', 'u2', 'a2'), false);
+        expect(keys(index)).toBe('u1 a1 u2 a2 u3 a3');
+        expect(index.complete).toBe(true);
+        expect(index.get('a1').stored).toBeUndefined();
+    });
+
+    it('is not complete any more when something comes before the start', () => {
+        index.merge(part('u2', 'a2', 'u3'), true, true);
+        expect(index.complete).toBe(true);
+        index.merge(part('u1', 'a1', 'u2'), false, false);
+        expect(keys(index)).toBe('u1 a1 u2 a2 u3');
+        expect(index.complete).toBe(false);
+    });
 });

@@ -74,15 +74,25 @@ class JumpService {
             let last = '';
             while (run === this.run && !this.index.complete && performance.now() < end && waited < 40) {
                 const scroll = space();
-                const first = this.index.items.find(item => item.mounted && item.adapter.element.isConnected);
+                // The place nearest to the end before which something is missing. When the site corrects
+                // heights the view can jump over messages, so that is not always the first one.
+                const key = this.index.gaps().pop();
+                const gap = key ? this.index.get(key) : undefined;
+                if (!gap) break;
                 // The site can be slow: go on only when something new is there, else wait.
-                waited = !first || first.key === last ? waited + 1 : 0;
-                last = first?.key || '';
-                if (first && (waited === 0 || waited % 10 === 0)) {
-                    // The first loaded message stays in view, so nothing between is missed. If that brings
-                    // nothing, it is a very long one: go on inside it.
-                    const next = scroll.toOffset(top(first.adapter.element)) - scroll.viewport * 0.8;
-                    scroll.scrollTo(Math.max(0, waited ? Math.min(next, scroll.top - scroll.viewport * 0.5) : next), 'auto');
+                waited = gap.key === last ? waited + 1 : 0;
+                last = gap.key;
+                if (!gap.mounted || !gap.adapter.element.isConnected) {
+                    const at = this.index.items.indexOf(gap);
+                    const ranks = Object.fromEntries(this.index.items.map((item, i) => [item.key, i - at]));
+                    const step = gap.offset !== null && waited % 4 === 0
+                        ? gap.offset + scroll.origin - scroll.viewport / 2 - scroll.top : this.estimate(ranks, scroll);
+                    if (step !== null) scroll.scrollTo(scroll.top + step, 'auto');
+                } else if (waited < 2 || waited % 10 === 0) {
+                    // The message stays in view, so nothing between is missed. If that brings nothing, it
+                    // is a very long one: go on inside it.
+                    const next = scroll.toOffset(top(gap.adapter.element)) - scroll.viewport * 0.8;
+                    scroll.scrollTo(Math.max(0, waited > 1 ? Math.min(next, scroll.top - scroll.viewport * 0.5) : next), 'auto');
                 }
                 await this.settle(container);
                 if (performance.now() - said > 1000) {

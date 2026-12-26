@@ -60,7 +60,7 @@ Note: Tagalyst 1 was not robust in the insane ChatGPT frontend structure. This v
 
 ## Notes
 - **Library**: click the extension's icon, then “Open library”. It searches the text, titles, tags, notes and highlights of all chats you have opened, with filters, and leads to the message in its chat. Formulas, Mermaid diagrams, tables and SVG are drawn.
-  - **Ask ChatGPT** finds excerpts that fit a question and puts both into a new ChatGPT chat. You check them and press send; nothing is sent before that.
+  - **Ask ChatGPT** opens a new ChatGPT chat with your question, excerpts that have words of it, and the list of your chats (title, month, start of the first prompt), so that ChatGPT can also find those that use other words. You check it and press send; nothing is sent before that. The list can be switched off.
   - **Documents** puts all messages with the same tag together, in the order you choose, to copy, save as Markdown or print.
   - **Add ChatGPT history…** reads the export file from ChatGPT (Settings → Data controls → Export data), so chats you have not opened are found too.
   - **Keep a copy in a folder…** writes every chat as Markdown and JSON to a folder on your disk while the library is open.
@@ -70,7 +70,7 @@ Note: Tagalyst 1 was not robust in the insane ChatGPT frontend structure. This v
 - ChatGPT marks messages in one of two ways, and both are supported: `data-message-author-role` with `data-message-id`, and since autumn 2026 `data-chatgpt-search-unit-key`. Everything specific to ChatGPT's page is in `src/sites/chatgpt.ts`; see [doc/SITES.md](doc/SITES.md).
 - The support for the 2026 structure is based on public bug reports of other extensions and has not been checked on the live site. If the messages can't be read, the extension's icon shows `!`.
 - Click the icon to see what works on the page. For a report, it copies the page's structure or saves the page with all text replaced by filler. Nothing is sent; look the result over before you pass it on.
-- ChatGPT unloads messages far from the viewport in long chats. Tagalyst remembers the messages it has seen since the chat was opened: they stay on the overview ruler, in tag counts, in star/tag/search navigation and in the Markdown export. Messages that were never loaded are unknown to it. Until the start of the chat has been loaded, prompts have no numbers and the count reads `12+ prompts`.
+- ChatGPT unloads messages far from the viewport in long chats. Tagalyst remembers the messages it has seen since the chat was opened: they stay on the overview ruler, in tag counts, in star/tag/search navigation and in the Markdown export. Messages that were never loaded are unknown to it, and until the start of the chat is known, prompts have no numbers and the count reads `12+ prompts`. **#** on the overview ruler loads the whole chat once. The numbers then stay, also for later visits, as long as the texts of opened chats are kept (Options). Imported history does the same. Point at the ruler to see the numbers.
 - This extension never calls private ChatGPT APIs and avoids reparenting nodes, minimizing breakage.
 - When switching chats the extension tears down and rebuilds its UI automatically, so you can move between projects without stale controls.
 - Tests: `npm test` runs the Jest suite. `PUPPETEER_EXECUTABLE_PATH=<Chromium or Chrome for Testing> npm run test:e2e` loads the built extension into a real browser and drives it on synthetic ChatGPT pages (`test/fixtures/`); without the variable these tests are skipped.

@@ -47,7 +47,8 @@ class ChatTextService {
                 if (run !== this.run) return;
                 sliceEnd = performance.now() + ChatTextService.sliceMs;
             }
-            const { adapter, key, gapBefore, markdown } = items[i];
+            const { adapter, key, gapBefore, markdown, stored } = items[i];
+            if (stored) continue;
             // Without the texts, only what belongs to a mark is of use.
             if (!keepTexts && !Records.findMark(chat, key)) continue;
             const ordinal = complete ? i : undefined;
@@ -57,7 +58,7 @@ class ChatTextService {
             const state = [drawn, adapter.getText().length, Utils.hashString(adapter.getText()), ordinal, prev].join('|');
             if (this.sent.get(key) === state) continue;
             if (!items[i].mounted && markdown === null) continue;
-            batch.push(this.storage.describe(adapter, { ordinal, prev, ...(items[i].mounted ? {} : { text: markdown! }) }));
+            batch.push(this.storage.describe(adapter, { ordinal, prev, ...(prev === null ? { start: true } : {}), ...(items[i].mounted ? {} : { text: markdown! }) }));
             this.sent.set(key, state);
         }
         for (let at = 0; at < batch.length; at += ChatTextService.batchSize) {

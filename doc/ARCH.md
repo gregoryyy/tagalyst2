@@ -15,6 +15,7 @@ PageController (content.ts: one mount, one unmount)
  ├─ ChatTextService (hands texts of the open chat to the worker)
  ├─ ThreadMetadataService + ThreadMetadataController (thread header toolbar)
  ├─ ThreadIndex (all messages seen, also unloaded ones)
+ ├─ KnownChatService (adds the part of the chat that only the library has)
  ├─ MessageMetaRegistry (per-message cache shared by services)
  ├─ FocusService + FocusController (state machine + UI syncing)
  ├─ TopPanelController (Search/Tags panels)
@@ -75,6 +76,7 @@ Service worker (background.ts)
 - Exposes a selection palette (Highlight / Annotate / Remove) that appears only when the user selects text inside a single message. Hover tooltips reuse stored annotations, and highlight IDs feed into the overview ruler so marked regions show up in the minimap.
 
 ### OverviewRulerController
+- In a chat that is loaded in parts, each message gets its place on the ruler once and keeps it, because the site keeps correcting the height of the chat. When the whole chat is known, the places follow the length of the texts. `anchors` converts between places and pixels. If places are far off, which happens while the chat is still unknown, all are set anew.
 - Draws the thread index at the scale of the bar: prompt ticks and numbers thinned to what fits, one glyph where several would overlap, a viewport box with a minimum height. Positions are measured only when content or size changes; scrolling moves the box and nothing else.
 - Click, drag and wheel scroll the conversation. A click within 6 px of a star, tag or search mark goes to that message.
 

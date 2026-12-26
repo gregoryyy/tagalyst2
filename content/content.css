@@ -201,6 +201,29 @@
     cursor: pointer;
 }
 
+.ext-overview-load {
+    display: none;
+    position: absolute;
+    left: 50%;
+    top: 3px;
+    z-index: 4;
+    transform: translateX(-50%);
+    width: 14px;
+    height: 14px;
+    padding: 0;
+    border: 1px solid var(--ext-toolbar-border);
+    border-radius: 50%;
+    background: var(--ext-toolbar-surface);
+    color: var(--ext-text);
+    font: 600 10px/1 sans-serif;
+    cursor: pointer;
+    pointer-events: auto;
+}
+
+.ext-overview-unnumbered .ext-overview-load {
+    display: block;
+}
+
 .ext-overview-marker-layer {
     position: absolute;
     inset: 0;
@@ -396,6 +419,18 @@
     font: 13px/1.4 sans-serif;
 }
 
+#ext-notice button {
+    margin-left: 10px;
+    padding: 3px 10px;
+    border: 0;
+    border-radius: 6px;
+    background: #fff;
+    color: #1f2937;
+    font: inherit;
+    cursor: pointer;
+    pointer-events: auto;
+}
+
 /* Used when the site has no header to put the title bar into. */
 .ext-thread-meta--floating {
     position: fixed;
@@ -407,7 +442,8 @@
 
 /* Collapse effect */
 .ext-collapsed {
-    max-height: 100px !important;
+    /* The toolbar and about three lines. */
+    max-height: 140px !important;
     overflow: hidden !important;
     position: relative;
 }

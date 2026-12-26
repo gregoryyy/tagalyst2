@@ -6,8 +6,10 @@
  * Miniature of the thread beside the transcript: prompts, stars, tags, search hits and
  * highlights at their place in the scrollable content. Click, drag or wheel to scroll.
  *
- * Works for chats of any length: marks are thinned out to what fits the bar, scrolling only
- * moves the viewport box, and messages the site has unloaded stay at their last position.
+ * Works for chats of any length: marks are thinned out to what fits the bar, and scrolling only
+ * moves the viewport box. A site that loads parts of a chat keeps changing its idea of the
+ * chat's height, so there each message gets a place on the bar once and keeps it. Between
+ * places and pixels it converts with the messages that are in the page.
  */
 class OverviewRulerController {
     private static readonly MIN_TICK_GAP = 4;
@@ -29,7 +31,13 @@ class OverviewRulerController {
     private dragging = false;
     private dragged = false;
     /** Marked messages as laid out, for snapping clicks. */
-    private targets: Array<{ y: number; offset: number }> = [];
+    private targets: Array<{ y: number; adapter: MessageAdapter }> = [];
+    /** By message key, 0 to 1. Empty while the whole chat is in the page: then pixels are exact. */
+    private places = new Map<string, number>();
+    /** Rises in both: height in the content, 0 to 1 on the bar. */
+    private anchors: Array<{ px: number; at: number }> = [];
+    /** How far a place may be off before all are set anew. */
+    private static readonly TOLERANCE = 0.15;
 
     constructor(private readonly index: ThreadIndex) { }
 
@@ -74,6 +82,8 @@ class OverviewRulerController {
         this.root?.remove();
         this.root = this.viewportEl = this.layers = null;
         this.targets = [];
+        this.places.clear();
+        this.anchors = [];
     }
 
     setExpandable(enabled: boolean) {
@@ -88,8 +98,12 @@ class OverviewRulerController {
         if (el.isConnected) {
             const row = el.querySelector<HTMLElement>('.ext-toolbar-row');
             (row || el).scrollIntoView({ behavior: 'smooth', block: row ? 'start' : 'center' });
-        } else if (offset !== null) {
+        } else if (offset !== null && !this.places.size) {
             this.scrollToOffset(offset, 'smooth');
+        } else if (this.container) {
+            const at = this.index.items.findIndex(item => item.key === adapter.key);
+            const ranks = Object.fromEntries(this.index.items.map((item, i) => [item.key, i - at]));
+            jumpService.goTo({ keys: [adapter.key], ranks }, this.container).catch(err => console.error('[tagalyst] jump failed', err));
         }
     }
 
@@ -105,6 +119,14 @@ class OverviewRulerController {
         root.id = 'ext-overview-ruler';
         const track = make('ext-overview-ruler-track', root);
         const lanes = make('ext-overview-lanes', track);
+        const load = document.createElement('button');
+        load.className = 'ext-overview-load';
+        load.textContent = '#';
+        load.title = 'Load the whole chat once to number its prompts';
+        load.setAttribute('aria-label', load.title);
+        ['mousedown', 'click'].forEach(type => load.addEventListener(type, evt => evt.stopPropagation()));
+        load.addEventListener('click', () => this.loadAll());
+        root.appendChild(load);
         ['message', 'star', 'tag', 'search'].forEach(kind => make(`ext-overview-lane ext-overview-lane--${kind}`, lanes));
         this.layers = {
             message: make('ext-overview-marker-layer ext-overview-marker-layer--messages', track),
@@ -119,6 +141,15 @@ class OverviewRulerController {
         shadowHostService.append(root);
         this.root = root;
         this.setExpandable(this.expandable);
+    }
+
+    private async loadAll() {
+        if (!this.container) return;
+        const say = (count: number) => Utils.notify(`Loading the whole chat… ${count} messages. Scroll or press a key to stop.`);
+        say(this.index.items.length);
+        await jumpService.loadAll(this.container, say);
+        Utils.notify(this.index.complete ? `The chat has ${this.index.promptCount} prompts. Their numbers are kept for the next visit.`
+            : 'Stopped before the start of the chat, so the prompts have no numbers yet.');
     }
 
     private attach(container: HTMLElement) {
@@ -159,16 +190,96 @@ class OverviewRulerController {
             measured.set(item.key, scroll.offsetOf(item.adapter.element));
         }
         this.index.place(measured);
-        const yOf = (offset: number) => Math.min(1, Math.max(0, (offset + origin) / contentHeight)) * trackHeight;
+        this.arrange(contentHeight, origin);
+        const yOf = (item: IndexedMessage) => (this.places.get(item.key) ?? this.toBar(item.offset! + origin)) * trackHeight;
+        root.classList.toggle('ext-overview-unnumbered', !this.index.complete);
 
         const highlights = this.highlightMarks(origin);
         root.style.top = `${bounds.top}px`;
         root.style.left = `${container.getBoundingClientRect().left + 8}px`;
         root.style.height = `${trackHeight}px`;
         this.draw(layers.message, this.promptMarks(yOf, trackHeight), 'message');
-        this.draw(layers.highlight, OverviewRulerController.thin(highlights.map(mark => ({ ...mark, y: yOf(mark.offset) })), 3), 'highlight');
-        this.draw(layers.focus, this.focusMarks(offset => Math.min(trackHeight - 6, Math.max(6, yOf(offset)))), 'focus');
+        this.draw(layers.highlight, OverviewRulerController.thin(highlights.map(mark => ({ ...mark, y: this.toBar(mark.offset + origin) * trackHeight })), 3), 'highlight');
+        this.draw(layers.focus, this.focusMarks(item => Math.min(trackHeight - 6, Math.max(6, yOf(item)))), 'focus');
         this.updateViewport();
+    }
+
+    /** Gives new messages a place, and prepares the conversion between content and bar. */
+    private arrange(height: number, origin: number) {
+        const { items, complete } = this.index;
+        const clamp = (value: number) => Math.min(1, Math.max(0, value));
+        if (complete && items.every(item => item.mounted)) {
+            this.places.clear();
+            this.anchors = [{ px: 0, at: 0 }, { px: height, at: 1 }];
+            return;
+        }
+        const ideal = this.idealPlaces(height, origin);
+        const old = this.places;
+        const places = new Map<string, number>();
+        let previous = { ideal: 0, at: 0 };
+        for (let i = 0; i < items.length; i++) {
+            const known = old.get(items[i].key);
+            if (known !== undefined) {
+                places.set(items[i].key, known);
+                previous = { ideal: ideal[i], at: known };
+                continue;
+            }
+            // New ones share the room between their neighbours; those keep their places.
+            let j = i;
+            while (j < items.length && !old.has(items[j].key)) j++;
+            const next = j < items.length ? { ideal: ideal[j], at: old.get(items[j].key)! } : { ideal: 1, at: 1 };
+            const span = next.ideal - previous.ideal;
+            for (let k = i; k < j; k++) {
+                const part = span > 0 ? clamp((ideal[k] - previous.ideal) / span) : (k - i + 1) / (j - i + 1);
+                places.set(items[k].key, previous.at + part * (next.at - previous.at));
+            }
+            i = j - 1;
+        }
+        let last = 0;
+        const off = items.reduce((most, { key }, i) => {
+            const at = places.get(key)!;
+            const wrong = at < last ? 1 : Math.abs(at - ideal[i]);
+            last = at;
+            return Math.max(most, wrong);
+        }, 0);
+        this.places = off > OverviewRulerController.TOLERANCE ? new Map(items.map(({ key }, i) => [key, ideal[i]])) : places;
+
+        this.anchors = [{ px: 0, at: 0 }];
+        items.forEach(({ key, offset }) => {
+            if (offset === null) return;
+            const before = this.anchors[this.anchors.length - 1];
+            const px = offset + origin;
+            const at = this.places.get(key)!;
+            if (px > before.px && at > before.at && px < height && at < 1) this.anchors.push({ px, at });
+        });
+        this.anchors.push({ px: height, at: 1 });
+    }
+
+    /**
+     * If all messages are known, by the length of their texts, which does not depend on what is
+     * in the page. Otherwise by the site's idea of the height.
+     */
+    private idealPlaces(height: number, origin: number): number[] {
+        const { items, complete } = this.index;
+        if (!complete) {
+            let last = 0;
+            return items.map(({ offset }) => (last = offset === null ? last : Math.max(last, Math.min(1, (offset + origin) / height))));
+        }
+        const weights = items.map(({ adapter }) => 150 + 0.4 * adapter.getText().length);
+        const all = weights.reduce((sum, weight) => sum + weight, 0);
+        let sum = 0;
+        return weights.map(weight => { sum += weight; return (sum - weight / 2) / all; });
+    }
+
+    private convert(value: number, from: 'px' | 'at', to: 'px' | 'at') {
+        const i = Math.max(1, this.anchors.findIndex(anchor => anchor[from] >= value));
+        const [a, b] = [this.anchors[i - 1], this.anchors[i]];
+        if (!a || !b) return 0;
+        return a[to] + Math.min(1, Math.max(0, (value - a[from]) / Math.max(1e-9, b[from] - a[from]))) * (b[to] - a[to]);
+    }
+
+    private toBar(px: number) {
+        return this.convert(Math.min(px, this.anchors[this.anchors.length - 1]?.px ?? px), 'px', 'at');
     }
 
     private updateViewport() {
@@ -181,24 +292,27 @@ class OverviewRulerController {
             return;
         }
         const track = root.clientHeight;
-        const height = Math.max(OverviewRulerController.MIN_VIEWPORT, track * visible / total);
-        const ratio = Math.min(1, Math.max(0, scroll.top / (total - visible)));
+        const from = this.toBar(scroll.top) * track;
+        const to = this.toBar(scroll.top + visible) * track;
+        const height = Math.max(OverviewRulerController.MIN_VIEWPORT, to - from);
+        const room = track - (to - from);
+        const ratio = room > 0 ? Math.min(1, Math.max(0, from / room)) : 0;
         viewportEl.style.display = 'block';
         viewportEl.style.height = `${height}px`;
         viewportEl.style.top = `${ratio * (track - height)}px`;
     }
 
     /** A tick per prompt with its number, as far as the bar has room for them. */
-    private promptMarks(yOf: (offset: number) => number, trackHeight: number) {
+    private promptMarks(yOf: (item: IndexedMessage) => number, trackHeight: number) {
         const prompts = this.index.items.filter((item, i, all) =>
-            item.offset !== null && (i === 0 || all[i - 1].pairIndex !== item.pairIndex));
+            (item.offset !== null || this.places.size) && (i === 0 || all[i - 1].pairIndex !== item.pairIndex));
         const step = OverviewRulerController.labelStep(prompts.length, trackHeight);
         const numbered = this.index.complete;
         const marks: Array<{ y: number; label: string | null }> = [];
         let lastTick = -Infinity;
         let lastLabel = -Infinity;
         for (const item of prompts) {
-            const y = yOf(item.offset!);
+            const y = yOf(item);
             const number = item.pairIndex + 1;
             const label = numbered && number % step === 0 && y - lastLabel >= OverviewRulerController.MIN_LABEL_GAP;
             if (!label && y - lastTick < OverviewRulerController.MIN_TICK_GAP) continue;
@@ -218,13 +332,14 @@ class OverviewRulerController {
         }
     }
 
-    private focusMarks(yOf: (offset: number) => number) {
+    private focusMarks(yOf: (item: IndexedMessage) => number) {
         const query = configService.isSearchEnabled() ? focusService.getSearchQuery() : '';
         const selected = new Set(focusService.getTags().map(tag => tag.toLowerCase()));
-        const marks: Array<{ y: number; kind: string; offset: number }> = [];
-        for (const { value, adapter, offset, key, pairIndex } of this.index.items) {
-            if (offset === null) continue;
-            const add = (kind: string) => marks.push({ y: yOf(offset), kind, offset });
+        const marks: Array<{ y: number; kind: string; adapter: MessageAdapter }> = [];
+        for (const item of this.index.items) {
+            const { value, adapter, offset, key, pairIndex } = item;
+            if (offset === null && !this.places.size) continue;
+            const add = (kind: string) => marks.push({ y: yOf(item), kind, adapter });
             if (value.starred) add('star');
             if (value.tags?.some(tag => selected.has(tag.toLowerCase()))) add('tag');
             if (query && focusService.isSearchHit({ key, value, adapter, pairIndex }, adapter.element)) add('search');
@@ -297,9 +412,9 @@ class OverviewRulerController {
         // On a long chat a pixel is several screens, so a click near a mark means the mark.
         const y = evt.clientY - this.root!.getBoundingClientRect().top;
         const distance = (target: { y: number }) => Math.abs(target.y - y);
-        const target = this.targets.reduce<{ y: number; offset: number } | null>(
+        const target = this.targets.reduce<{ y: number; adapter: MessageAdapter } | null>(
             (best, item) => (distance(item) <= OverviewRulerController.SNAP && (!best || distance(item) < distance(best)) ? item : best), null);
-        if (target) this.scrollToOffset(target.offset, 'smooth');
+        if (target) this.scrollToMessage(target.adapter);
         else this.scrollToRatio(this.ratioAt(evt), 'smooth');
     }
 
@@ -335,7 +450,7 @@ class OverviewRulerController {
     /** Centers the point of the thread that the bar shows at this height. */
     private scrollToRatio(ratio: number, behavior: ScrollBehavior) {
         if (!this.scroll) return;
-        this.scroll.scrollTo(ratio * this.scroll.height - this.scroll.viewport / 2, behavior);
+        this.scroll.scrollTo(this.convert(ratio, 'at', 'px') - this.scroll.viewport / 2, behavior);
     }
 
     private scrollToOffset(offset: number, behavior: ScrollBehavior) {

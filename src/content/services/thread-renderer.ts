@@ -9,6 +9,7 @@
 /// <reference path="./transcript.ts" />
 /// <reference path="./thread-index.ts" />
 /// <reference path="./chat-texts.ts" />
+/// <reference path="./known-chat.ts" />
 /// <reference path="../state/message-meta.ts" />
 /// <reference path="../controllers/toolbar.ts" />
 /// <reference path="../controllers/overview-ruler.ts" />
@@ -48,6 +49,7 @@ class ThreadRenderService {
         private readonly threadMetadataController: ThreadMetadataController,
         private readonly threadIndex: ThreadIndex = new ThreadIndex(),
         private readonly chatTexts: ChatTextService | null = null,
+        private readonly knownChat: KnownChatService | null = null,
     ) { }
 
     /**
@@ -75,6 +77,8 @@ class ThreadRenderService {
         this.threadAdapter = null;
         this.queued = false;
         this.chatTexts?.reset();
+        this.knownChat?.reset();
+        this.startCandidate.key = '';
         this.threadIndex.reset();
         this.paintSearch([]);
     }
@@ -138,6 +142,7 @@ class ThreadRenderService {
             const store: Record<string, MessageValue> = {};
             entries.forEach(({ adapter, key }) => { store[key] = this.storageService.valueOf(chat, adapter); });
             this.updateIndex(entries.map(({ adapter, key }) => ({ adapter, value: store[key] || {} })));
+            this.knownChat?.fill(this.threadKey, chat, () => this.requestRender());
             // Without the start of the thread, numbers would be wrong and change on scrolling up.
             const numbered = this.threadIndex.complete;
             const pairIndexes = new Map(this.threadIndex.items.map(item => [item.key, item.pairIndex]));
@@ -195,6 +200,29 @@ class ThreadRenderService {
     }
 
     /** Tells the index which part of the thread is in the page. */
+    /** The first message, and since when nothing has come before it. */
+    private startCandidate = { key: '', since: 0, timer: 0 };
+    private static readonly START_MS = 2000;
+
+    /**
+     * A site can fetch older messages only when the user gets to the top. So the top is the start
+     * of the chat once nothing more has arrived for a while.
+     */
+    private isStart(key: string): boolean {
+        const known = this.threadIndex.items[0]?.key === key && !this.threadIndex.gaps().includes(key);
+        if (known) return true;
+        const candidate = this.startCandidate;
+        if (candidate.key !== key) {
+            clearTimeout(candidate.timer);
+            this.startCandidate = {
+                key, since: performance.now(),
+                timer: window.setTimeout(() => this.requestRender(), ThreadRenderService.START_MS + 50),
+            };
+            return false;
+        }
+        return performance.now() - candidate.since >= ThreadRenderService.START_MS;
+    }
+
     private updateIndex(messages: MountedMessage[]) {
         const scroll = new ScrollSpace(ScrollSpace.findScroller(this.container));
         const virtual = sitePage.unloadsMessages(scroll.el);
@@ -202,9 +230,11 @@ class ThreadRenderService {
         const slack = virtual ? 200 : window.innerHeight;
         const first = messages[0].adapter.element.getBoundingClientRect();
         const last = messages[messages.length - 1].adapter.element.getBoundingClientRect();
+        const nearTop = scroll.toOffset(first.top) <= slack;
+        if (!nearTop) this.startCandidate.key = '';
         this.threadIndex.merge(
             messages,
-            scroll.toOffset(first.top) <= slack,
+            nearTop && (!virtual || this.isStart(messages[0].adapter.key)),
             scroll.height - scroll.toOffset(last.bottom) <= slack,
         );
         if (virtual) this.threadIndex.keepMarkdown();

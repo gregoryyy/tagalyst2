@@ -57,6 +57,8 @@ type MessageFacts = {
     ordinal?: number;
     /** Key of the message before it, null for the first; missing if unknown. */
     prev?: string | null;
+    /** Nothing came before it although the site had time to load it. */
+    start?: boolean;
     /** Markdown, so that later strategies can use paragraphs, lists and code. */
     text: string;
 };
@@ -68,6 +70,15 @@ type ValueChange = {
     removeTags?: string[];
     putHighlights?: StoredHighlight[];
     removeHighlights?: string[];
+};
+
+/** The text of one message. Facts only; ranking, filters and snippets are made from them when needed. */
+type TextRecord = MessageFacts & {
+    /** Key of the chat's record. */
+    chat: string;
+    /** When this message was first and last saved. */
+    savedAt: number;
+    updatedAt: number;
 };
 
 namespace Records {

@@ -14,18 +14,27 @@ class ExportController {
             }
             const markdown = this.buildMarkdown(threadIndex.items, focusOnly, threadIndex.complete);
             if (!markdown) {
-                Utils.notify('Nothing copied: no message is marked.');
+                Utils.notify(focusOnly ? 'Nothing copied: no message is marked. Star some, choose a tag or search first.' : 'Nothing copied: no text was found.');
                 return;
             }
-            await navigator.clipboard.writeText(markdown);
-            if (!threadIndex.complete) {
-                Utils.notify(focusOnly ? 'Copied the marked messages of the part loaded so far.' : 'Copied only the part that was loaded.');
-            } else if (!focusOnly) {
-                Utils.notify(`Copied ${threadIndex.items.length} messages.`);
-            }
+            const count = threadIndex.items.length;
+            await this.write(markdown, focusOnly
+                ? `Copied the marked messages${threadIndex.complete ? '' : ' of the part loaded so far'}.`
+                : threadIndex.complete ? `Copied ${count} messages.` : `Copied only the ${count} messages that were loaded.`);
         } catch (err) {
             console.error('Export failed', err);
             Utils.notify('Copying failed. Click into the page and try again.');
+        }
+    }
+
+    /** The browser refuses if the user has gone to another window meanwhile, or clicked too long ago. */
+    private async write(markdown: string, done: string) {
+        try {
+            await navigator.clipboard.writeText(markdown);
+            Utils.notify(done);
+        } catch (err) {
+            console.info('[tagalyst] clipboard', err);
+            Utils.notify('The text is ready.', { label: 'Copy now', run: () => { this.write(markdown, done); } });
         }
     }
 

@@ -4,7 +4,13 @@
  * Provides DOM mutations for collapsing/expanding message rows.
  */
 class ThreadActions {
-    private readonly collapsedKeys = new Set<string>();
+    /** By message key, also of messages the site has not loaded or has unloaded. */
+    private readonly states = new Map<string, boolean>();
+    /** What the buttons did, for messages of this thread that were not known then. */
+    private rules: Array<{ target: 'all' | 'in' | 'out'; collapsed: boolean }> = [];
+    /** The last message at that time. What comes after it is new and stays open. */
+    private endKey: string | null = null;
+    private threadId = '';
 
     constructor(
         private readonly threadDom: ThreadDom,
@@ -54,16 +60,109 @@ class ThreadActions {
         this.requestRender();
     }
 
-    /** Collapses again what the site has rendered anew. */
+    /** Call with each thread that is shown. */
+    startThread(threadId: string) {
+        if (threadId === this.threadId) return;
+        this.threadId = threadId;
+        this.rules = [];
+        this.endKey = null;
+    }
+
+    /** Gives what the site has rendered, again or for the first time, the state it should have. */
     restoreCollapse(adapter: MessageAdapter) {
         const { element, key } = adapter;
-        if (this.collapsedKeys.has(key) && !element.classList.contains('ext-collapsed')) this.applyCollapse(element, true);
+        if (!this.states.has(key)) this.applyRules(key);
+        const collapsed = this.states.get(key) || false;
+        if (element.classList.contains('ext-collapsed') !== collapsed) this.applyCollapse(element, collapsed);
+    }
+
+    private applyRules(key: string) {
+        if (!this.rules.length) return;
+        const { items } = threadIndex;
+        const at = items.findIndex(item => item.key === key);
+        if (at < 0) return;
+        if (this.endKey) {
+            const end = items.findIndex(item => item.key === this.endKey);
+            if (end < 0 || at > end) return;
+        }
+        const focused = items.some(item => item.pairIndex === items[at].pairIndex && focusController.isItemFocused(item));
+        this.rules.forEach(({ target, collapsed }) => {
+            if (target === 'all' || focused === (target === 'in')) this.states.set(key, collapsed);
+        });
+    }
+
+    /** For all messages of the thread, known or not. */
+    private applyToThread(container: HTMLElement, target: 'all' | 'in' | 'out', collapsed: boolean) {
+        const { items } = threadIndex;
+        const focused = new Set(items.filter(item => focusController.isItemFocused(item)).map(item => item.pairIndex));
+        this.rules = target === 'all' ? [] : this.rules.filter(rule => rule.target !== target);
+        this.rules.push({ target, collapsed });
+        this.endKey = threadIndex.endSeen ? items[items.length - 1].key : null;
+        items.forEach(({ key, pairIndex }) => {
+            if (target === 'all' || focused.has(pairIndex) === (target === 'in')) this.states.set(key, collapsed);
+        });
+        this.keepPlace(container, () => this.threadDom.enumerateMessages(container).forEach(el => {
+            const { key } = DomMessageAdapter.for(el);
+            if (target === 'all') this.states.set(key, collapsed);
+            this.applyCollapse(el, this.states.get(key) || false);
+        }));
+        this.requestRender();
+    }
+
+    private holding = 0;
+
+    /**
+     * The message being read stays where it is, although everything above it changes its height.
+     * A site that unloads messages fills the free room in several steps, so hold on until it has
+     * settled or the user scrolls.
+     */
+    private keepPlace(container: HTMLElement, change: () => void) {
+        const scroll = new ScrollSpace(ScrollSpace.findScroller(container));
+        const edge = scroll.isDocument ? 0 : scroll.el.getBoundingClientRect().top;
+        const anchor = this.threadDom.enumerateMessages(container).find(el => el.getBoundingClientRect().bottom > edge + 60);
+        if (!anchor) {
+            change();
+            return;
+        }
+        const { key } = DomMessageAdapter.for(anchor);
+        // The start of a long message may be far above; then its start comes into view.
+        const wanted = Math.max(anchor.getBoundingClientRect().top, edge + 8);
+        change();
+        const place = () => {
+            const el = anchor.isConnected ? anchor : this.threadDom.enumerateMessages(container).find(other => DomMessageAdapter.for(other).key === key);
+            if (el) return el.getBoundingClientRect().top;
+            const offset = threadIndex.get(key)?.offset ?? null;
+            return offset === null ? null : edge + offset + scroll.origin - scroll.top;
+        };
+        const run = ++this.holding;
+        const stop = (evt: Event) => { if (evt.isTrusted) this.holding += 1; };
+        const events = ['wheel', 'keydown', 'mousedown', 'touchstart'];
+        const until = performance.now() + 2500;
+        let calm = performance.now();
+        const step = () => {
+            const now = performance.now();
+            if (run === this.holding && container.isConnected) {
+                const top = place();
+                if (top !== null && Math.abs(top - wanted) > 1) {
+                    scroll.scrollTo(scroll.top + top - wanted, 'auto');
+                    // At either end of the chat it can't get there.
+                    const after = place();
+                    if (after === null || Math.abs(after - top) > 1) calm = now;
+                }
+                if (now < until && now - calm < 900) {
+                    requestAnimationFrame(step);
+                    return;
+                }
+            }
+            events.forEach(type => window.removeEventListener(type, stop, { capture: true }));
+        };
+        events.forEach(type => window.addEventListener(type, stop, { capture: true, passive: true }));
+        step();
     }
 
     private applyCollapse(el: HTMLElement, collapsed: boolean) {
         const { key } = DomMessageAdapter.for(el);
-        if (collapsed) this.collapsedKeys.add(key);
-        else this.collapsedKeys.delete(key);
+        this.states.set(key, collapsed);
         el.classList.toggle('ext-collapsed', collapsed);
         this.syncCollapseButton(el);
         this.toggleMessageAttachments(el, collapsed);
@@ -73,9 +172,7 @@ class ThreadActions {
      * Applies collapse/expand state to every discovered message.
      */
     toggleAll(container: HTMLElement, yes: boolean) {
-        const msgs = this.threadDom.enumerateMessages(container);
-        for (const m of msgs) this.applyCollapse(m, !!yes);
-        this.requestRender();
+        this.applyToThread(container, 'all', !!yes);
     }
     
     /**
@@ -83,13 +180,11 @@ class ThreadActions {
      * is in focus when any of its messages is.
      */
     collapseByFocus(container: HTMLElement, target: 'in' | 'out', collapseState: boolean) {
-        if (!focusController.getMatches().length) return;
-        for (const pair of this.threadDom.getPairs(container)) {
-            if (focusController.isPairFocused(pair) !== (target === 'in')) continue;
-            if (pair.query) this.applyCollapse(pair.query, collapseState);
-            pair.responses.forEach(el => this.applyCollapse(el, collapseState));
+        if (!focusController.getMatches().length) {
+            Utils.notify('No message is marked. Star some, choose a tag or search first.');
+            return;
         }
-        this.requestRender();
+        this.applyToThread(container, target, collapseState);
     }
 
     private getCollapseButton(el: HTMLElement) {
