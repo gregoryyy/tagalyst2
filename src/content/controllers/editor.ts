@@ -89,7 +89,8 @@ class EditorController {
             const tags = raw.split(',').map(s => s.trim()).filter(Boolean);
             cur.tags = tags.map(tag => tag.toLowerCase());
             await this.storage.writeMessage(threadKey, adapter, cur);
-            toolbarController.updateBadges(messageEl, threadKey, cur, adapter);
+            // Not `cur`: another tab may have changed the message while this was open.
+            toolbarController.updateBadges(messageEl, threadKey, await this.storage.readMessage(threadKey, adapter), adapter);
             cleanup();
         };
 
@@ -215,7 +216,8 @@ class EditorController {
                     delete cur.note;
                 }
                 await this.storage.writeMessage(threadKey, adapter, cur);
-                toolbarController.updateBadges(messageEl, threadKey, cur, adapter);
+                // Not `cur`: another tab may have changed the message while this was open.
+                toolbarController.updateBadges(messageEl, threadKey, await this.storage.readMessage(threadKey, adapter), adapter);
             },
             onCleanup: () => {
                 messageEl.classList.remove('ext-note-editing');

@@ -515,7 +515,7 @@ class HighlightController {
                 }
                 value.highlights = highlights;
                 await this.storage.writeMessage(threadKey, adapter, value);
-                this.commit(message, adapter, threadKey, value);
+                this.commit(message, adapter, threadKey, await this.storage.readMessage(threadKey, adapter));
                 this.selectionTargetEntry = target;
                 if (this.annotationPreview) {
                     if (trimmed) {
