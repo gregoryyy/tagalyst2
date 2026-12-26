@@ -1,6 +1,7 @@
 {
   "origin": "https://claude.ai",
   "path": "/chat/",
+  "newChat": "/new",
   "title": "{chat} title - Claude",
   "source": "Structure of a page saved in December 2026 with the extension. Text and ids are made up. How older messages are fetched is a guess.",
   "main": {

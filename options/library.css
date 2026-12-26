@@ -99,6 +99,7 @@ mark { background: var(--found); color: inherit; border-radius: 2px; }
 .ask-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
 .ask-bar #ask-open { font-weight: 600; background: var(--soft); }
 .ask-bar label { margin-right: auto; }
+.ask-bar .ask-site { margin-right: 0; }
 .ask-chats { display: flex; align-items: baseline; gap: 8px; margin: 0 0 10px; cursor: pointer; }
 #ask-note, #ask-status { margin: 0 0 10px; font-size: 13px; color: var(--muted); }
 .source-head { display: flex; align-items: start; gap: 8px; }

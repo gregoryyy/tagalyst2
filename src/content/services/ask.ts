@@ -32,10 +32,14 @@ class AskService {
                     // The user has changed or deleted it.
                     if (until && touched) break;
                     if (++tries > 5) throw new Error('The text does not stay in the field');
+                    const before = AskService.contentOf(field).length;
                     await this.fill(field, text);
                     if (this.holds(field, text)) {
                         until = performance.now() + AskService.watchMs;
                         Utils.notify('Your question and the excerpts are in the message field. Look them over, then send.');
+                    } else if (AskService.contentOf(field).length > before) {
+                        // Trying again would only add the same once more.
+                        throw new Error('The field has taken only a part');
                     }
                 }
                 await Utils.sleep(250);
@@ -45,19 +49,24 @@ class AskService {
         } catch (err) {
             console.warn('[tagalyst] question', err);
             await this.storage.questionDone();
-            Utils.notify('The question could not be put into the message field. Go back to the library, choose “Copy instead” and paste it here.');
+            Utils.notify('The question could not be put into the message field, or not all of it. Go back to the library, choose “Copy instead” and paste it here.');
         } finally {
             typed.abort();
         }
     }
 
+    /** Editors turn "- " and "1." into lists, and lines into paragraphs. */
     private static plain(text: string) {
-        return text.replace(/\s+/g, '');
+        return text.replace(/^\s*\d+[.)]\s/gm, '').replace(/[^\p{L}\p{N}]+/gu, '');
+    }
+
+    private static contentOf(field: HTMLElement) {
+        // With line breaks, which textContent does not have between paragraphs.
+        return AskService.plain(field instanceof HTMLTextAreaElement ? field.value : field.innerText);
     }
 
     private holds(field: HTMLElement, text: string) {
-        const content = field instanceof HTMLTextAreaElement ? field.value : field.textContent || '';
-        return AskService.plain(content).includes(AskService.plain(text));
+        return AskService.contentOf(field).includes(AskService.plain(text));
     }
 
     /** As if typed, so that the site's editor takes it. A draft that is there stays in front. */

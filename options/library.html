@@ -15,7 +15,7 @@
             <option value="relevance">Best match</option>
             <option value="newest">Newest</option>
         </select>
-        <button id="ask-start" type="button" title="Ask a question about your chats">Ask</button>
+        <button id="ask-start" type="button" title="Ask ChatGPT, Claude or Gemini about your chats">Ask AI</button>
         <button id="copy" type="button" title="Copy all results with their full text">Copy as Markdown</button>
         <button id="documents" type="button" title="Put the messages with one label together">Documents</button>
         <button id="settings" type="button">Settings</button>
@@ -39,6 +39,7 @@
                 <label for="ask-question">Your question</label>
                 <textarea id="ask-question" rows="3" placeholder="In your own words. Enter asks, Shift+Enter starts a new line."></textarea>
                 <div class="ask-bar">
+                    <label class="ask-site">Ask <select id="ask-site"></select></label>
                     <button id="ask-open" type="button"></button>
                     <button id="ask-copy" type="button" disabled>Copy instead</button>
                     <label>Amount <select id="ask-size">

@@ -116,10 +116,10 @@ A page may read the stored texts of its own chat (`chat.known`; the worker finds
 
 ## Asking with excerpts
 
-"Ask ChatGPT" in the library finds messages that may help with a question and puts them, with the question, into the message field of a new chat in the user's own account. No key is needed, and the extension never presses send.
+"Ask AI" in the library finds messages that may help with a question and puts them, with the question, into the message field of a new chat in the user's own account at ChatGPT, Claude or Gemini. For the last two Chrome asks for access first, if they are not switched on yet. No key is needed, and the extension never presses send.
 
 - `ask.ts` finds the excerpts. Unlike the search it takes any of the words: rare ones count more, endings and common words (English, German) are ignored, and an answer also counts for what its prompt says. It finds words, not meanings; a local model could take the place of `find` later.
-- `listChats` adds the user's chats, one line each: title, month, start of the first prompt. ChatGPT is asked to name those that fit by meaning. The list takes up to half of the room, first chats with hits, then the newest; a checkbox leaves it out. The filters of the library apply to it too.
+- `listChats` adds the user's chats, one line each: title, month, start of the first prompt. The AI is asked to name those that fit by meaning. The list takes up to half of the room, first chats with hits, then the newest; a checkbox leaves it out. The filters of the library apply to it too.
 - A long message is cut to the pieces that fit. At most four messages come from one chat. The numbers are in `ASKING`.
 - `message` writes the text. Excerpts are numbered and have date and link, so that the answer can point to them. They are marked as quotations, and can't close their own frame.
 - Messages made this way are left out when the next question is asked.

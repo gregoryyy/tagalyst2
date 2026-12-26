@@ -4,14 +4,13 @@ Also see Issues: https://github.com/gregoryyy/tagalyst2/issues
 
 Bugs / Cleanup
 - Check on the live site whether collapsing frees the room of a turn, and whether the title bar sits well in the page header.
-- Try “Ask ChatGPT” on the live site: whether the message field takes the text, and how long it may be.
+- Try “Ask AI” on the live sites: whether the message fields take the text, and how long it may be. The pages where Claude and Gemini start a new chat have not been seen yet.
 - Try Claude and Gemini on the live sites: toolbars while an answer is written, loading a whole long chat, collapsing, switching between chats.
 - Save a page of Gemini again with 0.14, which keeps the layout.
 - Try the history import with a real export file from ChatGPT.
 - Check on the live site whether the source of a Mermaid diagram is in the page while the drawing is shown; if not, copies contain the drawing.
 
 Next
-- Ask Claude and Gemini from the library, too.
 - Search by meaning, also to choose the excerpts for a question, and semantic chunks ([STORAGE.md](STORAGE.md#snippets)).
 - History import for Claude and Gemini.
 - After 0.9: remove the keys of schema 2.
@@ -26,7 +25,7 @@ Moonshots
 Status / Backlog
 
 Done / Current
-- Questions to ChatGPT with excerpts from the library.
+- Questions to ChatGPT, Claude and Gemini with excerpts from the library.
 - Search and export across chats, documents from messages with one tag (#7, #9), history import, copy in a folder, dark theme, whole-chat export.
 - TS refactor and module split landed; services/controllers/page layer are separate; the page kind gates UI to conversation pages only.
 - Toolbar/top panels/overview ruler/highlight/keyboard wiring stable for `/c/...` threads (including project threads); overview pages skip UI.

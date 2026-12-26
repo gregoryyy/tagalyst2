@@ -13,8 +13,11 @@ type AskPage = {
 
 /** A question to the user's own account at an AI site, with excerpts from the library. */
 class AskView {
-    /** The site a question can go to; there is one so far. */
-    static readonly site = Object.keys(SITES).find(site => SITES[site].newChatPath) || '';
+    /** The sites a question can go to. */
+    private static readonly sites = Object.keys(SITES).filter(site => SITES[site].newChatPath);
+    /** Which one the user took last. Only this page needs it. */
+    private static readonly siteKey = 'ask-site';
+    private readonly siteChoice = document.getElementById('ask-site') as HTMLSelectElement;
     private readonly root = document.getElementById('ask')!;
     private readonly question = document.getElementById('ask-question') as HTMLTextAreaElement;
     private readonly size = document.getElementById('ask-size') as HTMLSelectElement;
@@ -31,11 +34,15 @@ class AskView {
     private run = 0;
 
     constructor(private readonly page: AskPage, private readonly onShown: (shown: boolean) => void) {
-        const { label } = SITES[AskView.site];
-        const start = document.getElementById('ask-start')!;
-        start.textContent = `Ask ${label}`;
-        document.getElementById('ask-open')!.textContent = `Ask in ${label}`;
-        document.getElementById('ask-note')!.textContent = `${label} opens with your question and what is checked below. You press send there; nothing is sent before.`;
+        this.siteChoice.append(...AskView.sites.map(site => new Option(SITES[site].label, site)));
+        const last = localStorage.getItem(AskView.siteKey);
+        if (last && AskView.sites.includes(last)) this.siteChoice.value = last;
+        this.siteChoice.addEventListener('change', () => {
+            localStorage.setItem(AskView.siteKey, this.site);
+            this.nameSite();
+            this.summary();
+        });
+        this.nameSite();
         let timer = 0;
         this.question.addEventListener('input', () => { clearTimeout(timer); timer = window.setTimeout(() => this.refresh(), 200); });
         this.question.addEventListener('keydown', evt => {
@@ -51,12 +58,33 @@ class AskView {
         on('ask-close', () => this.close());
         on('ask-open', async () => {
             if (!this.question.value.trim()) return this.question.focus();
-            return this.page.send({ type: 'ask.open', site: AskView.site, text: await this.message() });
+            const { site } = this;
+            // Before anything else: Chrome only asks right after a click.
+            if (!await this.allowed(site)) {
+                this.status.textContent = `Chrome has no access to ${SITES[site].label}, so nothing was opened. “Copy instead” works without it.`;
+                return;
+            }
+            return this.page.send({ type: 'ask.open', site, text: await this.message() });
         });
         on('ask-copy', async () => {
             await navigator.clipboard.writeText(await this.message());
             this.status.textContent = 'Copied. Paste it into any AI chat.';
         });
+    }
+
+    private get site() {
+        return this.siteChoice.value;
+    }
+
+    private nameSite() {
+        const { label } = SITES[this.site];
+        document.getElementById('ask-open')!.textContent = `Open ${label}`;
+        document.getElementById('ask-note')!.textContent = `${label} opens with your question and what is checked below. You press send there; nothing is sent before.`;
+    }
+
+    /** Asks for access to an optional site. Without it nobody can put the question into its page. */
+    private async allowed(site: string): Promise<boolean> {
+        return !SITES[site].optional || (globalThis as any).chrome.permissions.request({ origins: sitePatterns(site) });
     }
 
     get isOpen() {
@@ -119,7 +147,7 @@ class AskView {
         const n = this.sources.filter(({ doc }) => this.chosen.has(doc.id)).length;
         (document.getElementById('ask-copy') as HTMLButtonElement).disabled = !this.asked;
         const { lines, all } = this.chats;
-        const { label } = SITES[AskView.site];
+        const { label } = SITES[this.site];
         const count = lines.length < all ? `${lines.length.toLocaleString()} of ${all.toLocaleString()}` : all.toLocaleString();
         document.getElementById('ask-chats-label')!.textContent = `The list of my chats (${count}: title, month, start of the first prompt), `
             + `so that ${label} also finds those that use other words`;

@@ -122,6 +122,73 @@ const until = async (read: () => Promise<unknown>, expected: unknown, ms = 10000
         });
     });
 
+    describe('asked from the library', () => {
+        let run: any;
+        let library: any;
+        beforeAll(async () => {
+            run = await launch(simulator.everywhere());
+            await until(() => run.options.evaluate(async () => (await (globalThis as any).chrome.scripting.getRegisteredContentScripts()).length), 2);
+            library = await run.browser.newPage();
+            await library.goto(`chrome-extension://${run.id}/options/library.html`);
+            await library.click('#ask-start');
+            await library.type('#ask-question', 'How do I fold a paper boat?');
+        });
+        afterAll(() => run?.close());
+
+        const choices = () => library.$$eval('#ask-site option', (els: HTMLOptionElement[]) => els.map(el => el.textContent));
+        /** The new tab cannot be given the simulated page before it loads, so load it again. */
+        const ask = async (site: string, search = '') => {
+            await library.bringToFront();
+            await library.select('#ask-site', site);
+            const opened = new Promise<any>(resolve => run.browser.once('targetcreated', resolve));
+            await library.click('#ask-open');
+            const target = await opened;
+            const page = await target.page();
+            const simulated = simulator.page(site);
+            await simulator.serve(page, simulated);
+            await page.goto(`${simulated.definition.origin}${simulated.definition.newChat}${search}`);
+            return page;
+        };
+        const field = (page: any) => page.evaluate(() => (document.querySelector('[contenteditable="true"]') as HTMLElement | null)?.innerText || '');
+        const notice = (page: any) => page.evaluate(`${FIND}('#ext-notice')?.textContent || ''`);
+
+        it('offers all sites, and names the chosen one', async () => {
+            expect(await choices()).toEqual(['ChatGPT', 'Claude', 'Gemini']);
+            await library.select('#ask-site', 'gemini');
+            expect(await library.$eval('#ask-open', (el: Element) => el.textContent)).toBe('Open Gemini');
+            expect(await library.$eval('#ask-note', (el: Element) => el.textContent)).toMatch(/^Gemini opens with/);
+            await library.reload();
+            await library.click('#ask-start');
+            expect(await library.$eval('#ask-site', (el: HTMLSelectElement) => el.value)).toBe('gemini');
+            await library.type('#ask-question', 'How do I fold a paper boat?');
+        });
+
+        it.each(['claude', 'gemini'])('%s: has the question in a new chat, behind a draft', async site => {
+            const page = await ask(site, '?draft=My%20draft');
+            await until(async () => /^My draft\s+Answer the question[\s\S]*My question: How do I fold a paper boat\?\s*$/.test(await field(page)), true);
+            await until(async () => /Look them over, then send/.test(await notice(page)), true);
+            await page.close();
+        });
+
+        it('says so when the field takes only a part, and does not add it again', async () => {
+            const page = await ask('gemini', '?limit=200');
+            await until(async () => /or not all of it/.test(await notice(page)), true);
+            expect((await field(page)).length).toBeLessThanOrEqual(200);
+            expect((await field(page)).match(/Answer the question/g)).toHaveLength(1);
+            await page.close();
+        });
+
+        it('opens nothing when Chrome gets no permission', async () => {
+            await library.bringToFront();
+            await library.select('#ask-site', 'claude');
+            await library.evaluate(() => { (globalThis as any).chrome.permissions.request = async () => false; });
+            const pages = (await run.browser.pages()).length;
+            await library.click('#ask-open');
+            await until(() => library.$eval('#ask-status', (el: Element) => el.textContent), 'Chrome has no access to Claude, so nothing was opened. “Copy instead” works without it.');
+            expect(await run.browser.pages()).toHaveLength(pages);
+        });
+    });
+
     it('is off until the user allows it, and the popup and Options offer it', async () => {
         const run = await launch(ROOT);
         try {

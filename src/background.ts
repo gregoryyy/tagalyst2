@@ -63,6 +63,11 @@ declare function importScripts(...paths: string[]): void;
     const openQuestion = async (site: string, text: unknown) => {
         const info = Object.prototype.hasOwnProperty.call(SITES, site) ? SITES[site] : null;
         if (!info?.newChatPath || typeof text !== 'string' || !text) throw new Error('This site takes no questions');
+        if (info.optional) {
+            // Access may be a moment old, and the page must not open before the extension runs there.
+            await updateSites();
+            if (!await api.permissions.contains({ origins: sitePatterns(site) })) throw new Error(`No access to ${info.label}`);
+        }
         const tab = await api.tabs.create({ url: `https://${info.hosts[0]}${info.newChatPath}` });
         await api.storage.session.set({ [`ask:${tab.id}`]: { site, text } });
     };
@@ -90,6 +95,7 @@ declare function importScripts(...paths: string[]): void;
     let starting: Promise<void> = Promise.resolve();
     const updateSites = () => {
         starting = starting.then(startOnSites).catch(err => console.error('[tagalyst] sites', err));
+        return starting;
     };
     [api.runtime.onInstalled, api.runtime.onStartup, api.permissions.onAdded, api.permissions.onRemoved]
         .forEach(event => event.addListener(updateSites));

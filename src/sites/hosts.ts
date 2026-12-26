@@ -27,6 +27,7 @@ const SITES: Record<string, SiteInfo> = {
         hosts: ['claude.ai'],
         chatId: path => path.match(/^\/chat\/([\w-]+)/)?.[1] || null,
         chatPath: id => `/chat/${id}`,
+        newChatPath: '/new',
         optional: true,
     },
     gemini: {
@@ -35,6 +36,7 @@ const SITES: Record<string, SiteInfo> = {
         // The library and other places are at /app/<word>. With several accounts: /u/1/app/<id>.
         chatId: path => path.match(/\/app\/((?=[^/]*\d)\w{8,})\/?$/)?.[1] || null,
         chatPath: id => `/app/${id}`,
+        newChatPath: '/app',
         optional: true,
     },
 };

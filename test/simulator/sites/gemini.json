@@ -1,6 +1,7 @@
 {
   "origin": "https://gemini.google.com",
   "path": "/app/",
+  "newChat": "/app",
   "title": "{chat} title - Google Gemini",
   "source": "Structure of a page saved in December 2026 with the extension. Text and ids are made up. How older messages are fetched is a guess, and the real page may not unload any.",
   "main": {

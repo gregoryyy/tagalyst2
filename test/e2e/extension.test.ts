@@ -671,9 +671,9 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
                 for await (const entry of dir.values()) {
                     if (entry.kind === 'directory') await walk(entry, `${at}${entry.name}/`);
                     else {
-                        // A renamed file can go while this is reading.
+                        // A file can be renamed or replaced while this is reading. The next look finds it.
                         const content = await entry.getFile().then((file: File) => file.text()).catch((err: Error) => {
-                            if (err.name !== 'NotFoundError') throw err;
+                            if (!['NotFoundError', 'NotReadableError'].includes(err.name)) throw err;
                             return null;
                         });
                         if (content !== null) found[at + entry.name] = content;

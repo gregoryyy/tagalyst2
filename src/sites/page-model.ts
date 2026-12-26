@@ -319,8 +319,14 @@ class PageModel {
 
     /** Where the user types. The page may have others, hidden or for the time until it has started. */
     messageField(): HTMLElement | null {
-        const fields = Array.from(document.querySelectorAll<HTMLElement>(this.site.composer))
+        const find = (selector: string) => Array.from(document.querySelectorAll<HTMLElement>(selector))
             .filter(el => (el.isContentEditable || el instanceof HTMLTextAreaElement) && el.getClientRects().length);
+        let fields = find(this.site.composer);
+        // Where a new chat starts the page can be built differently. An only text box must be the one.
+        if (!fields.length && this.kind() !== 'chat') {
+            const others = find('[contenteditable="true"][role="textbox"]').filter(el => !Utils.isExtensionNode(el));
+            if (others.length === 1) fields = others;
+        }
         return fields.find(el => el.isContentEditable) || fields[0] || null;
     }
 

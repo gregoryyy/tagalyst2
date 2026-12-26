@@ -3,6 +3,7 @@
   Simulates how a chat site loads and scrolls. How its page is built comes from sites/<site>.json.
   Address: ?n=prompts &batch=turns fetched at a time (0: all) &estimate=px assumed for a turn before it is shown
            &lag=ms from a click in the list until the other chat is shown
+  A new chat (the site's `newChat` address): ?draft=text already in the field &limit=characters it takes
   All text is made up. No code or text of a real site.
 -->
 <html lang="en">
@@ -184,5 +185,15 @@ app.firstElementChild.addEventListener('click', evt => {
   // The address is ahead of the page.
   setTimeout(() => show(link.getAttribute('href').split('/').pop(), countOf(link.getAttribute('href').split('/').pop())), Number(query.get('lag') || 400));
 });
-setTimeout(() => show(chat, n), 200);
+if (location.pathname === SITE.newChat) {
+  const main = document.createElement(SITE.main?.tag || 'main');
+  main.className = 'pane';
+  main.innerHTML = SITE.composer;
+  const { draft, limit } = Object.fromEntries(query);
+  const field = main.querySelector('[contenteditable="true"]');
+  if (draft) field.textContent = draft;
+  // A site may take only so much.
+  if (limit) field.addEventListener('input', () => { if (field.innerText.length > limit) field.textContent = field.innerText.slice(0, limit); });
+  setTimeout(() => app.append(main), 200);
+} else setTimeout(() => show(chat, n), 200);
 </script></body></html>

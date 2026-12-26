@@ -59,9 +59,9 @@ Note: Tagalyst 1 was not robust in the insane ChatGPT frontend structure. This v
 - `ARCH.md` tracks the ongoing refactor and the next structural steps; skim it when touching internals so new code follows the same dependency flow.
 
 ## Notes
-- **Claude and Gemini** are off at first. Open a chat there, click the extension's icon and choose “Use Tagalyst on …”; Chrome asks for access to that site. Then reload the page. Options lists the sites, and switches them off again. Support is new and built from saved pages; it has not been tried on the live sites yet. “Ask ChatGPT” and the history import are for ChatGPT only.
+- **Claude and Gemini** are off at first. Open a chat there, click the extension's icon and choose “Use Tagalyst on …”; Chrome asks for access to that site. Then reload the page. Options lists the sites, and switches them off again. Support is new and built from saved pages; a first try on the live sites worked. The history import is for ChatGPT only.
 - **Library**: click the extension's icon, then “Open library”. It searches the text, titles, tags, notes and highlights of all chats you have opened, with filters, and leads to the message in its chat. Formulas, Mermaid diagrams, tables and SVG are drawn.
-  - **Ask ChatGPT** opens a new ChatGPT chat with your question, excerpts that have words of it, and the list of your chats (title, month, start of the first prompt), so that ChatGPT can also find those that use other words. You check it and press send; nothing is sent before that. The list can be switched off.
+  - **Ask AI** opens a new chat in ChatGPT, Claude or Gemini, whichever you choose, with your question, excerpts that have words of it, and the list of your chats (title, month, start of the first prompt), so that the AI can also find those that use other words. You check it and press send; nothing is sent before that. The list can be switched off.
   - **Documents** puts all messages with the same tag together, in the order you choose, to copy, save as Markdown or print.
   - **Add ChatGPT history…** reads the export file from ChatGPT (Settings → Data controls → Export data), so chats you have not opened are found too.
   - **Keep a copy in a folder…** writes every chat as Markdown and JSON to a folder on your disk while the library is open.

@@ -1,6 +1,6 @@
 # Page layer
 
-Status: implemented for ChatGPT, Claude and Gemini in `src/sites/`. The last two have not been tried on the live sites yet. It goes with [STORAGE.md](STORAGE.md).
+Status: implemented for ChatGPT, Claude and Gemini in `src/sites/`. A first try of the last two on the live sites worked (December 2026). It goes with [STORAGE.md](STORAGE.md).
 
 Goal: everything the extension knows about an AI site's page is in one place per site. A vendor's change then means a change there and nowhere else, and a new vendor is a new folder.
 
@@ -116,7 +116,7 @@ Gemini:
 - The title of the chat is only in the list and in the browser tab.
 - Gems have not been looked at; no saved page has one.
 
-**Not tried on the live sites:** Claude and Gemini work with the saved pages and in the simulator. How they fetch older messages, what ids a message has while it is being written, and whether their editors mind our toolbars can only be seen there.
+**Not known yet:** a first try on the live sites worked for both. How they fetch older messages, what ids a message has while it is being written, and whether their editors mind our toolbars still has to be seen there.
 
 ## Tests
 
@@ -146,4 +146,4 @@ Each new site is a new host, and Chrome asks the user to accept it. Sites other 
 3. Done: shared storage.
 4. Done: library page.
 5. Done: Claude and Gemini, from captured pages.
-6. Next: try both on the live sites.
+6. Next: use both on the live sites for longer.
