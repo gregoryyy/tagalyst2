@@ -3,6 +3,7 @@
   Simulates how a chat site loads and scrolls. How its page is built comes from sites/<site>.json.
   Address: ?n=prompts &batch=turns fetched at a time (0: all) &estimate=px assumed for a turn before it is shown
            &lag=ms from a click in the list until the other chat is shown
+  Chats in the list: ?list=how many more come, ten at a time, when it is scrolled to its end
   A new chat (the site's `newChat` address): ?draft=text already in the field &limit=characters it takes
   All text is made up. No code or text of a real site.
 -->
@@ -185,6 +186,23 @@ app.firstElementChild.addEventListener('click', evt => {
   // The address is ahead of the page.
   setTimeout(() => show(link.getAttribute('href').split('/').pop(), countOf(link.getAttribute('href').split('/').pop())), Number(query.get('lag') || 400));
 });
+const list = app.firstElementChild;
+let listed = 0;
+const more = () => {
+  for (const end = Math.min(listed + 10, Number(query.get('list') || 0)); listed < end; listed++) {
+    const link = document.createElement('a');
+    const name = `aaaa${1000 + listed}bbbb`;
+    link.href = SITE.path + name;
+    link.textContent = `${name} title`;
+    link.style.cssText = 'display: block; height: 90px';
+    list.append(link);
+  }
+};
+if (query.get('list')) {
+  list.style.cssText = 'overflow-y: auto; height: 100%';
+  more();
+  list.addEventListener('scroll', () => { if (list.scrollTop + list.clientHeight > list.scrollHeight - 20) setTimeout(more, 300); });
+}
 if (location.pathname === SITE.newChat) {
   const main = document.createElement(SITE.main?.tag || 'main');
   main.className = 'pane';

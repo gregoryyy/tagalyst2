@@ -71,7 +71,9 @@ class JumpService {
             const end = performance.now() + 5 * 60000;
             let said = performance.now();
             let waited = 0;
+            let tries = 0;
             let last = '';
+            let count = 0;
             while (run === this.run && !this.index.complete && performance.now() < end && waited < 40) {
                 const scroll = space();
                 // The place nearest to the end before which something is missing. When the site corrects
@@ -80,12 +82,14 @@ class JumpService {
                 const gap = key ? this.index.get(key) : undefined;
                 if (!gap) break;
                 // The site can be slow: go on only when something new is there, else wait.
-                waited = gap.key === last ? waited + 1 : 0;
+                tries = gap.key === last ? tries + 1 : 0;
+                waited = gap.key === last && this.index.items.length === count ? waited + 1 : 0;
                 last = gap.key;
+                count = this.index.items.length;
                 if (!gap.mounted || !gap.adapter.element.isConnected) {
                     const at = this.index.items.indexOf(gap);
                     const ranks = Object.fromEntries(this.index.items.map((item, i) => [item.key, i - at]));
-                    const step = gap.offset !== null && waited % 4 === 0
+                    const step = gap.offset !== null && (!tries || waited % 12 === 11)
                         ? gap.offset + scroll.origin - scroll.viewport / 2 - scroll.top : this.estimate(ranks, scroll);
                     if (step !== null) scroll.scrollTo(scroll.top + step, 'auto');
                 } else if (waited < 2 || waited % 10 === 0) {
@@ -127,7 +131,16 @@ class JumpService {
         if (!known.length) return back;
         const first = known[0];
         const last = known[known.length - 1];
-        if (ranks[first.key] < 0 && ranks[last.key] > 0) return null;
+        if (ranks[first.key] < 0 && ranks[last.key] > 0) {
+            // Between two of them: gone if they are neighbours. But some sites keep the end of the chat
+            // in the page, and then what is missing comes after the one before.
+            const after = known.findIndex(({ key }) => ranks[key] > 0);
+            const before = known[after - 1].adapter.element.getBoundingClientRect();
+            const next = known[after].adapter.element.getBoundingClientRect();
+            if (next.top - before.bottom < 200) return null;
+            const average = Math.max(20, before.height);
+            return before.bottom + (-ranks[known[after - 1].key] - 1) * average - scroll.viewport * 0.5;
+        }
         const boxes = mounted.map(({ adapter }) => adapter.element.getBoundingClientRect());
         const average = Math.max(20, (boxes[boxes.length - 1].bottom - boxes[0].top) / mounted.length);
         const step = ranks[first.key] > 0 ? -ranks[first.key] * average : -ranks[last.key] * average;

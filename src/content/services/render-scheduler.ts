@@ -3,6 +3,7 @@
  */
 class RenderScheduler {
     private rafId: number | null = null;
+    private timer: ReturnType<typeof setTimeout> | null = null;
     private renderer: (() => Promise<void>) | null = null;
     private inflight = false;
     private pending = false;
@@ -25,9 +26,9 @@ class RenderScheduler {
             this.pending = true;
             return;
         }
-        if (this.rafId) cancelAnimationFrame(this.rafId);
-        this.rafId = requestAnimationFrame(() => {
-            this.rafId = null;
+        this.cancel();
+        const draw = () => {
+            this.cancel();
             const start = performance.now();
             this.inflight = true;
             try {
@@ -45,7 +46,16 @@ class RenderScheduler {
                 console.error('RenderScheduler error', err);
                 this.finish(start);
             }
-        });
+        };
+        // A page nobody sees gets no frames, but its chat is to be saved all the same.
+        if (document.hidden) this.timer = setTimeout(draw, 100);
+        else this.rafId = requestAnimationFrame(draw);
+    }
+
+    private cancel() {
+        if (this.rafId) cancelAnimationFrame(this.rafId);
+        if (this.timer) clearTimeout(this.timer);
+        this.rafId = this.timer = null;
     }
 
     private finish(start: number) {

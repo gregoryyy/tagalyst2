@@ -22,7 +22,9 @@ class AskView {
     private readonly question = document.getElementById('ask-question') as HTMLTextAreaElement;
     private readonly size = document.getElementById('ask-size') as HTMLSelectElement;
     private readonly list = document.getElementById('ask-sources')!;
+    /** What the last click did. */
     private readonly status = document.getElementById('ask-status')!;
+    private readonly count = document.getElementById('ask-count')!;
     private readonly withChats = document.getElementById('ask-chats') as HTMLInputElement;
     private chats: LibraryAsk.ChatList = { lines: [], all: 0 };
     private sources: AskSource[] = [];
@@ -55,7 +57,6 @@ class AskView {
         const on = (id: string, action: () => unknown) => document.getElementById(id)!.addEventListener('click', async () => {
             try { await action(); } catch (err) { this.page.fail(err); }
         });
-        on('ask-close', () => this.close());
         on('ask-open', async () => {
             if (!this.question.value.trim()) return this.question.focus();
             const { site } = this;
@@ -64,7 +65,8 @@ class AskView {
                 this.status.textContent = `Chrome has no access to ${SITES[site].label}, so nothing was opened. “Copy instead” works without it.`;
                 return;
             }
-            return this.page.send({ type: 'ask.open', site, text: await this.message() });
+            await this.page.send({ type: 'ask.open', site, text: await this.message() });
+            this.status.textContent = `${SITES[site].label} was opened in a new tab with your question in its message field. Press send there; the answer comes there, too.`;
         });
         on('ask-copy', async () => {
             await navigator.clipboard.writeText(await this.message());
@@ -78,8 +80,8 @@ class AskView {
 
     private nameSite() {
         const { label } = SITES[this.site];
-        document.getElementById('ask-open')!.textContent = `Open ${label}`;
-        document.getElementById('ask-note')!.textContent = `${label} opens with your question and what is checked below. You press send there; nothing is sent before.`;
+        document.getElementById('ask-open')!.textContent = `Ask ${label}`;
+        document.getElementById('ask-note')!.textContent = `Opens a new chat at ${label} in your own account, with the question and what is checked below in the message field. You press send there, and the answer comes there.`;
     }
 
     /** Asks for access to an optional site. Without it nobody can put the question into its page. */
@@ -115,7 +117,10 @@ class AskView {
             const hits = this.page.filter(found);
             const sources = await LibraryAsk.sources(this.page.docs(), hits, question);
             if (run !== this.run) return; // a later question was faster
-            if (question !== this.asked) this.byUser.clear();
+            if (question !== this.asked) {
+                this.byUser.clear();
+                this.status.textContent = '';
+            }
             this.asked = question;
             this.sources = sources;
             let room = Number(this.size.value);
@@ -151,7 +156,7 @@ class AskView {
         const count = lines.length < all ? `${lines.length.toLocaleString()} of ${all.toLocaleString()}` : all.toLocaleString();
         document.getElementById('ask-chats-label')!.textContent = `The list of my chats (${count}: title, month, start of the first prompt), `
             + `so that ${label} also finds those that use other words`;
-        this.status.textContent = !this.asked ? ''
+        this.count.textContent = !this.asked ? ''
             : !this.sources.length ? `No message has a word of the question. ${this.withChats.checked ? `${label} can still look through the list of chats.` : ''}`
             : `${n} of ${this.sources.length} excerpts with words of the question. ${this.text().length.toLocaleString()} characters in all.`;
     }

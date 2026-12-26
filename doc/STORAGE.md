@@ -92,6 +92,23 @@ A mark that was deleted on one computer comes back from the other, because the f
 - System messages, tool output and hidden messages are left out; pictures become `[Image]`.
 - The reader follows public descriptions of the format and has not been tried with a real file.
 
+## Reading a site's chats one by one
+
+"Read my chats" in the library opens the chats of one site in a window of its own. The extension there saves each one as if the user had opened it; there is no second way of reading, and no call to a site's internal interfaces.
+
+- `ChatReader` (`src/worker/reader.ts`) keeps the state in `chrome.storage.session`: it is gone with the browser, and nothing starts by itself. `ReadingService` (`src/content/services/reading.ts`) does the page's part, and only in that tab.
+- First the page scrolls the site's list of chats (`listPath` in `src/sites/hosts.ts`) until nothing new comes. Each chat gets a record with its title, so it can be found by title before it was read.
+- Then each chat without `readAt` is opened, loaded to its start, and saved. After a pause of 12 to 20 seconds the page asks for the next one.
+- `readAt` in a chat's record is when all of it was last saved, from the first message to the last. Any visit sets it, and a site's export file does, too. A chat that was only read in part comes again in the next run.
+- An alarm (permission `alarms`) gives up a page that says nothing for two minutes. After five failures in a row the run stops, and the window stays so that the user can see why.
+- A page nobody sees gets no animation frames. Our own drawing then uses a timer, but sites may load less; hence the window that should stay visible.
+
+## Size
+
+Measured in December 2026 in a cloud container with made-up texts of 1,500 characters, 24 messages per chat: 72,000 messages (108 million characters) take 161 MB on disk. One search through all of them takes about 0.15 s, and choosing excerpts for a question 0.6 s. The library page then uses about 560 MB of memory, which is the first limit to be reached. With `unlimitedStorage` the database may use the free disk. Texts in other scripts than Latin take more.
+
+So the search has no index of words: going through the texts is fast enough. Statistics are counted when they are shown, and not stored.
+
 ## Copy in a folder
 
 "Keep a copy in a folder…" writes the library to a folder the user chooses:

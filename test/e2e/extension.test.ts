@@ -790,7 +790,7 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
                 el.dataset.id!.split('#')[1], (el.querySelector('input') as HTMLInputElement).checked]));
             await until(async () => (await boxes()).some(([id, on]: [string, boolean]) => id === 'a-a1' && on), true);
             const n = (await boxes()).filter(([, on]: [string, boolean]) => on).length;
-            expect(await library.$eval('#ask-status', (el: Element) => el.textContent)).toMatch(new RegExp(`^${n} of `));
+            expect(await library.$eval('#ask-count', (el: Element) => el.textContent)).toMatch(new RegExp(`^${n} of `));
 
             await library.evaluate(() => {
                 (navigator.clipboard as any).writeText = async (text: string) => { (window as any).copied = text; };
@@ -836,7 +836,8 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
 
             await until(waiting, 0, 8000);
             await library.bringToFront();
-            await library.click('#ask-close');
+            expect(await library.$eval('#ask-status', (el: Element) => el.textContent)).toMatch(/^ChatGPT was opened in a new tab/);
+            await library.click('#search-start');
             await until(() => library.$eval('#ask', (el: HTMLElement) => el.hidden), true);
             expect(errors).toEqual([]);
             expect(failed).toEqual([]);

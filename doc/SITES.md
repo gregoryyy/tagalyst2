@@ -34,7 +34,7 @@ sites/chatgpt.ts     messages: roles-2023 | units-2026
 | What is a message's text? | `textRoots()`, `isSkipped()` |
 | Is the list complete? | `unloadsMessages()`, `messagePlace()`, `hasMoreBelow()` |
 | Where may our UI go? | `headerAnchor()`, `pageHeader()`, `composer()`, `hasHeaderActions()` |
-| Which chats are listed? | `chatList()`, `projectChats()` |
+| Which chats are listed? | `chatList()`, `projectChats()`, `listedChats()` |
 | Can all this be read? | `health()` |
 
 - The model says what is there. What to do with it (pairs, numbers, matching marks) is shared code and the same for all sites.

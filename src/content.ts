@@ -18,6 +18,7 @@
 /// <reference path="./content/services/page-health.ts" />
 /// <reference path="./content/services/appearance.ts" />
 /// <reference path="./content/services/ask.ts" />
+/// <reference path="./content/services/reading.ts" />
 
 /**
  * Tagalyst 2 — content script (MV3)
@@ -85,6 +86,7 @@ const keyboardController = new KeyboardController({
     requestRender,
     scrollToMessage: adapter => overviewRulerController.scrollToMessage(adapter),
 });
+const chatTextService = new ChatTextService(storageService, threadIndex);
 const threadRenderService = new ThreadRenderService(
     renderScheduler,
     threadDom,
@@ -101,7 +103,7 @@ const threadRenderService = new ThreadRenderService(
     threadMetadataService,
     threadMetadataController,
     threadIndex,
-    new ChatTextService(storageService, threadIndex),
+    chatTextService,
     new KnownChatService(storageService, threadIndex),
 );
 threadRenderServiceRef = threadRenderService;
@@ -184,6 +186,15 @@ class PageController {
     jumpTo(target: JumpTarget) {
         if (!this.container) return;
         jumpService.goTo(target, this.container).catch(err => console.error('[tagalyst] jump failed', err));
+    }
+
+    /** Its messages are there and the extension works on them. */
+    get mountedChat() {
+        return this.container ? this.threadId : null;
+    }
+
+    async loadAll(progress: () => void) {
+        if (this.container) await jumpService.loadAll(this.container, progress);
     }
 
     get isMounted() {
@@ -339,6 +350,10 @@ storageService.ready()
     })
     .then(() => {
         new AskService(storageService).start().catch(err => console.warn('[tagalyst] question', err));
+        new ReadingService(storageService, threadIndex, chatTextService, {
+            mountedChat: () => pageController.mountedChat,
+            loadAll: progress => pageController.loadAll(progress),
+        }).start().catch(err => console.warn('[tagalyst] reading', err));
         return pageController.sync();
     })
     .catch(err => console.error('[tagalyst] start failed', err));

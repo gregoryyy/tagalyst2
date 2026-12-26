@@ -3,6 +3,8 @@
 /// <reference path="./document-view.ts" />
 /// <reference path="./sources.ts" />
 /// <reference path="./ask-view.ts" />
+/// <reference path="./chats-view.ts" />
+/// <reference path="./reading-view.ts" />
 /// <reference path="../shared/config.ts" />
 /// <reference path="../shared/storage.ts" />
 
@@ -39,7 +41,7 @@ class LibraryPage {
         fail: err => this.fail(err),
     }, shown => {
         document.querySelector<HTMLElement>('.columns')!.hidden = shown;
-        if (!shown) this.search(false);
+        this.onView(shown);
     });
 
     private readonly askView = new AskView({
@@ -50,9 +52,27 @@ class LibraryPage {
         showFilters: hits => this.renderFacets(hits, Date.now()),
         fail: err => this.fail(err),
     }, shown => {
-        ['found', 'query', 'sort', 'copy', 'ask-start'].forEach(id => { this.byId(id).hidden = shown; });
+        this.byId('found').hidden = shown;
         this.byId('status').textContent = '';
-        if (!shown) this.search(false);
+        this.onView(shown);
+    });
+
+    private readonly chatsView = new ChatsView({
+        docs: () => this.docs,
+        texts: () => this.texts,
+        open: doc => this.open(doc),
+        filter: hits => LibrarySearch.filter(hits, this.choice, Date.now()),
+        showFilters: hits => this.renderFacets(hits, Date.now()),
+        fail: err => this.fail(err),
+    }, shown => {
+        this.byId('found').hidden = shown;
+        this.byId('status').textContent = '';
+        this.onView(shown);
+    });
+
+    private readonly readingView = new ReadingView({
+        send: command => this.send(command),
+        chats: () => this.chats,
     });
 
     private readonly sources = new LibrarySources({
@@ -66,17 +86,31 @@ class LibraryPage {
         const later = (action: () => unknown, ms: number) => { clearTimeout(timer); timer = window.setTimeout(action, ms); };
         this.query.addEventListener('input', () => later(() => this.search(), 120));
         this.byId('ask-start').addEventListener('click', () => {
-            this.documentView.close();
+            if (this.askView.isOpen) return;
+            this.backToSearch();
             this.askView.show(this.query.value);
+        });
+        this.byId('chats-start').addEventListener('click', () => {
+            if (this.chatsView.isOpen) return;
+            this.backToSearch();
+            this.chatsView.show();
+        });
+        this.byId('search-start').addEventListener('click', () => {
+            this.backToSearch();
+            this.query.focus();
         });
         this.sortBy.addEventListener('change', () => this.search());
         this.byId('copy').addEventListener('click', () => this.copy());
         this.byId('more').addEventListener('click', () => { this.shown += LibraryPage.pageSize; this.render(); });
-        this.byId('documents').addEventListener('click', () => this.documentView.show(this.choice.tag?.[0]));
+        this.byId('documents').addEventListener('click', () => {
+            this.backToSearch();
+            this.documentView.show(this.choice.tag?.[0]);
+        });
         this.byId('settings').addEventListener('click', () => this.api.runtime.openOptionsPage());
         document.addEventListener('keydown', evt => {
             if (evt.key !== '/' || /^(INPUT|TEXTAREA|SELECT)$/.test((evt.target as Element).tagName)) return;
             if (this.askView.isOpen) return;
+            this.backToSearch();
             evt.preventDefault();
             this.query.focus();
         });
@@ -102,7 +136,22 @@ class LibraryPage {
         });
         await this.load();
         await this.sources.start();
+        await this.readingView.start();
         this.query.focus();
+    }
+
+    private backToSearch() {
+        [this.documentView, this.askView, this.chatsView].forEach(view => view.close());
+    }
+
+    /** One view at a time; the search is what is there without another. */
+    private onView(shown: boolean) {
+        const open = { 'ask-start': this.askView.isOpen, 'chats-start': this.chatsView.isOpen, documents: this.documentView.isOpen };
+        Object.entries({ ...open, 'search-start': !Object.values(open).some(Boolean) }).forEach(([id, isOpen]) => {
+            if (isOpen) this.byId(id).setAttribute('aria-current', 'page');
+            else this.byId(id).removeAttribute('aria-current');
+        });
+        if (!shown) this.search(false);
     }
 
     private byId<T extends HTMLElement = HTMLElement>(id: string) {
@@ -147,6 +196,10 @@ class LibraryPage {
         if (this.editing || this.documentView.isOpen) return;
         if (this.askView.isOpen) {
             this.askView.refresh();
+            return;
+        }
+        if (this.chatsView.isOpen) {
+            this.chatsView.refresh();
             return;
         }
         if (fromStart) this.shown = LibraryPage.pageSize;
@@ -207,7 +260,7 @@ class LibraryPage {
             : `${n.toLocaleString()} marked. Type to search ${messages.toLocaleString()} saved messages.`;
         this.byId('empty').hidden = n > 0;
         this.byId('empty').textContent = terms.length || Object.values(this.choice).some(values => values.length)
-            ? 'Nothing found. All words must be in a message or in what you added to it. Only chats you opened with Tagalyst are here.'
+            ? 'Nothing found. All words must be in a message or in what you added to it. Only chats that were opened with Tagalyst, read one by one or added from a file are here.'
             : 'Nothing marked yet. Star, tag or highlight something in a chat, and it shows up here.';
         this.byId('more').hidden = n <= this.shown;
         this.byId<HTMLButtonElement>('copy').disabled = !n;

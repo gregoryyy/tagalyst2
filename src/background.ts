@@ -1,4 +1,5 @@
 /// <reference path="./worker/store.ts" />
+/// <reference path="./worker/reader.ts" />
 
 declare function importScripts(...paths: string[]): void;
 
@@ -7,9 +8,10 @@ declare function importScripts(...paths: string[]): void;
  */
 (() => {
     importScripts('shared/config.js', 'shared/storage.js', 'sites/hosts.js', 'shared/records.js', 'shared/snippets.js',
-        'worker/text-store.js', 'worker/store.js');
+        'worker/text-store.js', 'worker/store.js', 'worker/reader.js');
     const api = (globalThis as any).chrome;
     const store = new TagalystStore(new TextStore());
+    const reader = new ChatReader(api, store);
 
     const sourceOf = (sender: any): CommandSource | null => {
         if (sender.id !== api.runtime.id) return null;
@@ -59,15 +61,23 @@ declare function importScripts(...paths: string[]): void;
         return jump?.chatId === chatId ? jump.target : null;
     };
 
+    /** Access may be a moment old, and a page must not open before the extension runs there. */
+    const startOn = async (site: string) => {
+        if (!SITES[site]?.optional) return;
+        await updateSites();
+        if (!await api.permissions.contains({ origins: sitePatterns(site) })) throw new Error(`No access to ${SITES[site].label}`);
+    };
+
+    const startReading = async (site: string) => {
+        await startOn(site);
+        await reader.start(site);
+    };
+
     /** Opens a new chat. The page fetches the question from here, and the user sends it. */
     const openQuestion = async (site: string, text: unknown) => {
         const info = Object.prototype.hasOwnProperty.call(SITES, site) ? SITES[site] : null;
         if (!info?.newChatPath || typeof text !== 'string' || !text) throw new Error('This site takes no questions');
-        if (info.optional) {
-            // Access may be a moment old, and the page must not open before the extension runs there.
-            await updateSites();
-            if (!await api.permissions.contains({ origins: sitePatterns(site) })) throw new Error(`No access to ${info.label}`);
-        }
+        await startOn(site);
         const tab = await api.tabs.create({ url: `https://${info.hosts[0]}${info.newChatPath}` });
         await api.storage.session.set({ [`ask:${tab.id}`]: { site, text } });
     };
@@ -100,16 +110,28 @@ declare function importScripts(...paths: string[]): void;
     [api.runtime.onInstalled, api.runtime.onStartup, api.permissions.onAdded, api.permissions.onRemoved]
         .forEach(event => event.addListener(updateSites));
 
-    api.tabs.onRemoved.addListener((tabId: number) => { api.storage.session.remove([`ask:${tabId}`, `jump:${tabId}`]); });
+    api.tabs.onRemoved.addListener((tabId: number) => { api.storage.session.remove([`ask:${tabId}`, `jump:${tabId}`]);
+        reader.onTabRemoved(tabId);
+    });
+    api.alarms.onAlarm.addListener(({ name }: any) => { if (name === ChatReader.ALARM) reader.onAlarm(); });
 
     const handOver = (message: any, source: CommandSource | null, tabId: number): Promise<unknown> | null => {
         if (source?.own === true) {
             if (message.type === 'jump.open') return openChat(message.url, message.target);
             if (message.type === 'ask.open') return openQuestion(message.site, message.text);
+            if (message.type === 'read.start') return startReading(message.site);
+            if (message.type === 'read.stop') return reader.stop();
+            if (message.type === 'read.state') return reader.state();
         } else if (source) {
             if (message.type === 'jump.take') return takeJump(tabId, message.chatId);
             if (message.type === 'ask.get') return pendingQuestion(tabId, source.site);
             if (message.type === 'ask.done') return api.storage.session.remove(`ask:${tabId}`);
+            if (message.type === 'read.task') return reader.task(tabId, source.site);
+            if (message.type === 'read.alive') return reader.alive(tabId);
+            if (message.type === 'read.listed') return reader.listed(tabId, message.chats, message.last === true, source);
+            if (message.type === 'read.finished') return reader.finished(tabId, message.result);
+            if (message.type === 'read.failed') return reader.failed(tabId, message.chatId);
+            if (message.type === 'read.proceed') return reader.proceed(tabId);
         }
         return null;
     };
@@ -119,7 +141,7 @@ declare function importScripts(...paths: string[]): void;
             if (sender.id === api.runtime.id && sender.tab?.id) show(sender.tab.id, Array.isArray(message.warnings) ? message.warnings.map(String) : []);
             return undefined;
         }
-        if (/^(jump|ask)\./.test(message?.type)) {
+        if (/^(jump|ask|read)\./.test(message?.type)) {
             const task = handOver(message, sourceOf(sender), sender.tab?.id);
             if (!task) return undefined;
             task.then(value => respond({ ok: true, value }), err => respond({ ok: false, error: String(err?.message || err) }));

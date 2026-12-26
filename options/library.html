@@ -10,14 +10,12 @@
 <body>
     <header>
         <h1>Library</h1>
-        <input type="search" id="query" placeholder="Search all chats" aria-label="Search all chats" autocomplete="off">
-        <select id="sort" aria-label="Order">
-            <option value="relevance">Best match</option>
-            <option value="newest">Newest</option>
-        </select>
-        <button id="ask-start" type="button" title="Ask ChatGPT, Claude or Gemini about your chats">Ask AI</button>
-        <button id="copy" type="button" title="Copy all results with their full text">Copy as Markdown</button>
-        <button id="documents" type="button" title="Put the messages with one label together">Documents</button>
+        <nav aria-label="Views">
+            <button id="search-start" type="button" aria-current="page" title="Find words in your saved chats">Search</button>
+            <button id="ask-start" type="button" title="Put a question to ChatGPT, Claude or Gemini, with excerpts from your chats">Ask AI</button>
+            <button id="chats-start" type="button" title="All chats, with statistics">Chats</button>
+            <button id="documents" type="button" title="Put the messages with one label together">Documents</button>
+        </nav>
         <button id="settings" type="button">Settings</button>
     </header>
     <div class="columns">
@@ -25,6 +23,9 @@
             <div id="facets" role="group" aria-label="Filters"></div>
             <section id="sources" aria-label="Sources">
                 <h2>Add and keep</h2>
+                <div class="read"><select id="read-site" aria-label="Site whose chats to read"></select>
+                <button id="read" type="button" title="Opens your chats one after the other in a window of its own and saves them">Read my chats</button></div>
+                <p id="read-status" role="status">Opens them one by one in a window of its own, slowly. Leave a part of that window visible.</p>
                 <button id="add-history" type="button" title="The ZIP file from ChatGPT: Settings, Data controls, Export data">Add ChatGPT history…</button>
                 <p id="history-status" role="status"></p>
                 <button id="folder" type="button">Keep a copy in a folder…</button>
@@ -36,25 +37,46 @@
         <main>
             <p id="status" role="alert"></p>
             <section id="ask" aria-label="Question" hidden>
-                <label for="ask-question">Your question</label>
-                <textarea id="ask-question" rows="3" placeholder="In your own words. Enter asks, Shift+Enter starts a new line."></textarea>
+                <label for="ask-question">1. Your question</label>
+                <textarea id="ask-question" rows="3" placeholder="In your own words"></textarea>
+                <h2>2. Ask in a new chat</h2>
                 <div class="ask-bar">
-                    <label class="ask-site">Ask <select id="ask-site"></select></label>
+                    <select id="ask-site" aria-label="Site"></select>
                     <button id="ask-open" type="button"></button>
                     <button id="ask-copy" type="button" disabled>Copy instead</button>
+                </div>
+                <p id="ask-note"></p>
+                <p id="ask-status" role="status"></p>
+                <h2 id="ask-with">What goes along from your library</h2>
+                <p class="ask-hint">These are not answers. They are excerpts from your saved chats that have words of the question, for the AI to answer from. Uncheck what it should not get.</p>
+                <div class="ask-bar">
                     <label>Amount <select id="ask-size">
                         <option value="8000">Small</option>
                         <option value="20000" selected>Medium</option>
                         <option value="50000">Large</option>
                     </select></label>
-                    <button id="ask-close" type="button">Back to search</button>
                 </div>
-                <p id="ask-note"></p>
                 <label class="ask-chats"><input type="checkbox" id="ask-chats" checked><span id="ask-chats-label"></span></label>
-                <p id="ask-status" role="status"></p>
+                <p id="ask-count"></p>
                 <div id="ask-sources"></div>
             </section>
+            <section id="chats" aria-label="Chats" hidden>
+                <p id="chats-summary" role="status">Counting…</p>
+                <div class="chats-table"><table>
+                    <thead><tr id="chats-head"></tr></thead>
+                    <tbody id="chats-body"></tbody>
+                </table></div>
+                <button id="chats-more" type="button" hidden>Show more</button>
+            </section>
             <div id="found">
+                <div class="search-bar">
+                    <input type="search" id="query" placeholder="Words in your saved chats" aria-label="Search all chats" autocomplete="off">
+                    <select id="sort" aria-label="Order">
+                        <option value="relevance">Best match</option>
+                        <option value="newest">Newest</option>
+                    </select>
+                    <button id="copy" type="button" title="Copy all results with their full text">Copy as Markdown</button>
+                </div>
                 <p id="count" role="status">Loading…</p>
                 <p id="empty" hidden></p>
                 <div id="results"></div>
@@ -95,6 +117,10 @@
     <script src="library/document-view.js"></script>
     <script src="library/ask.js"></script>
     <script src="library/ask-view.js"></script>
+    <script src="library/statistics.js"></script>
+    <script src="library/chats-view.js"></script>
+    <script src="worker/reader.js"></script>
+    <script src="library/reading-view.js"></script>
     <script src="library/library.js"></script>
 </body>
 </html>

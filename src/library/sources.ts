@@ -105,10 +105,15 @@ class LibrarySources {
         return total;
     }
 
+    /** A history has all of a chat, so it need not be opened to be read. */
+    private static async* asWhole(chats: AsyncIterable<ImportedChat | null>) {
+        for await (const chat of chats) yield chat && { ...chat, record: { ...chat.record, readAt: Date.now() } };
+    }
+
     private async addHistory(files: File[]): Promise<string> {
         const total = { chats: 0, messages: 0, skipped: 0 };
         for (const file of files) {
-            const part = await this.join(HistoryImport.read(file), 'history-status');
+            const part = await this.join(LibrarySources.asWhole(HistoryImport.read(file)), 'history-status');
             total.chats += part.chats;
             total.messages += part.messages;
             total.skipped += part.skipped;

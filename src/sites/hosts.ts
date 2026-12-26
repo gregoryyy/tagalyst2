@@ -6,6 +6,8 @@ type SiteInfo = {
     chatPath(chatId: string): string;
     /** Where a new chat starts. Set it if a question can be put into the page there. */
     newChatPath?: string;
+    /** Where the site lists the user's chats; default: at the start. */
+    listPath?: string;
     /** Works only after the user has switched it on, when Chrome asks for access to the site. */
     optional?: boolean;
 };
@@ -28,6 +30,7 @@ const SITES: Record<string, SiteInfo> = {
         chatId: path => path.match(/^\/chat\/([\w-]+)/)?.[1] || null,
         chatPath: id => `/chat/${id}`,
         newChatPath: '/new',
+        listPath: '/chats',
         optional: true,
     },
     gemini: {
@@ -37,6 +40,7 @@ const SITES: Record<string, SiteInfo> = {
         chatId: path => path.match(/\/app\/((?=[^/]*\d)\w{8,})\/?$/)?.[1] || null,
         chatPath: id => `/app/${id}`,
         newChatPath: '/app',
+        listPath: '/app',
         optional: true,
     },
 };

@@ -97,6 +97,7 @@ class DocumentView {
     }
 
     close() {
+        if (!this.isOpen) return;
         this.root.hidden = true;
         this.onShown(false);
     }

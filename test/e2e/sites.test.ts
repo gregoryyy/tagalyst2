@@ -100,6 +100,16 @@ const until = async (read: () => Promise<unknown>, expected: unknown, ms = 10000
             expect(errors).toEqual([]);
         });
 
+        it('claude: loads a long chat from the end to the start, although the site keeps the last messages', async () => {
+            await open('claude', '3f2b8c1e-9a47-4d10-b6de-1c5a7f90e246?n=60');
+            await page.setViewport({ width: 800, height: 600 });
+            await until(() => text('.ext-thread-meta-name'), '3f2b8c1e-9a47-4d10-b6de-1c5a7f90e246 title');
+            await click('.ext-overview-load');
+            await until(() => text('#ext-notice'), 'The chat has 60 prompts. Their numbers are kept for the next visit.', 40000);
+            // The library then knows that it has all of it.
+            await until(async () => !!(await storage())['chat:claude:3f2b8c1e-9a47-4d10-b6de-1c5a7f90e246'].readAt, true);
+        });
+
         it.each([
             ['claude', '3f2b8c1e-9a47-4d10-b6de-1c5a7f90e245', '[data-testid="chat-title-menu"]', '[data-action="share"]'],
             ['gemini', '5d0c1b2a3f4e6780', '.left-section', '.right-section'],
@@ -155,8 +165,8 @@ const until = async (read: () => Promise<unknown>, expected: unknown, ms = 10000
         it('offers all sites, and names the chosen one', async () => {
             expect(await choices()).toEqual(['ChatGPT', 'Claude', 'Gemini']);
             await library.select('#ask-site', 'gemini');
-            expect(await library.$eval('#ask-open', (el: Element) => el.textContent)).toBe('Open Gemini');
-            expect(await library.$eval('#ask-note', (el: Element) => el.textContent)).toMatch(/^Gemini opens with/);
+            expect(await library.$eval('#ask-open', (el: Element) => el.textContent)).toBe('Ask Gemini');
+            expect(await library.$eval('#ask-note', (el: Element) => el.textContent)).toMatch(/^Opens a new chat at Gemini/);
             await library.reload();
             await library.click('#ask-start');
             expect(await library.$eval('#ask-site', (el: HTMLSelectElement) => el.value)).toBe('gemini');
@@ -188,6 +198,59 @@ const until = async (read: () => Promise<unknown>, expected: unknown, ms = 10000
             expect(await run.browser.pages()).toHaveLength(pages);
         });
     });
+
+    it('reads the chats of a site one by one, stops, and goes on from there', async () => {
+        const run = await launch(simulator.everywhere());
+        try {
+            const worker = await (await run.browser.waitForTarget((t: any) => t.type() === 'service_worker')).worker();
+            await worker.evaluate(() => { (globalThis as any).ChatReader.pauseMs = [500, 500]; });
+            const library = await run.browser.newPage();
+            const failed: string[] = [];
+            library.on('pageerror', (err: Error) => failed.push(String(err)));
+            await library.goto(`chrome-extension://${run.id}/options/library.html`);
+            const status = () => library.$eval('#read-status', (el: Element) => el.textContent);
+            const start = async () => {
+                await library.bringToFront();
+                await library.select('#read-site', 'claude');
+                const opened = new Promise<any>(resolve => run.browser.once('targetcreated', resolve));
+                await library.click('#read');
+                const page = await (await opened).page();
+                const simulated = simulator.page('claude');
+                // Later addresses have no options: short chats for all.
+                await simulator.serve(page, { ...simulated, html: simulated.html.replace("get('n') || 80", "get('n') || 3") });
+                // The new window cannot be given the simulated page before it loads, so load it again.
+                await page.goto(`${simulated.definition.origin}/chats?list=25`);
+                return page;
+            };
+            const chats = () => run.options.evaluate(async () => Object.entries<any>(await (globalThis as any).chrome.storage.local.get(null))
+                .filter(([key]) => key.startsWith('chat:claude:')).map(([, chat]) => chat));
+
+            await start();
+            // Two in the list from the start and 25 that come with scrolling.
+            await until(async () => /^2 chats read\. 25 to go\. Now: \S+ title$/.test(await status()), true, 60000);
+            await library.click('#read');
+            await until(async () => /^Stopped\. \d+ chats read\./.test(await status()), true);
+            const all = await chats();
+            expect(all).toHaveLength(27);
+            expect(all.every((chat: any) => chat.title && chat.url)).toBe(true);
+            const read = all.filter((chat: any) => chat.readAt).length;
+            expect(read).toBeGreaterThanOrEqual(2);
+
+            await library.click('#chats-start');
+            await until(async () => /^27 chats, \d saved as a whole\./.test(await library.$eval('#chats-summary', (el: Element) => el.textContent)), true);
+            expect(await library.$$eval('#chats-body tr', (els: Element[]) => els.length)).toBe(27);
+            if (process.env.SHOTS) await library.screenshot({ path: `${process.env.SHOTS}/chats.png` });
+
+            await start();
+            await until(async () => new RegExp(`^1 chat read\\. ${26 - read} to go`).test(await status()), true, 60000);
+            const pages = await run.browser.pages();
+            await pages.find((p: any) => p.url().startsWith('https://claude.ai')).close();
+            await until(async () => /^Its window was closed\./.test(await status()), true);
+            expect(failed).toEqual([]);
+        } finally {
+            await run.close();
+        }
+    }, 100000);
 
     it('is off until the user allows it, and the popup and Options offer it', async () => {
         const run = await launch(ROOT);

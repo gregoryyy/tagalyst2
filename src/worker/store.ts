@@ -11,7 +11,8 @@ type StoreCommand =
     | { type: 'mark.update'; chat: ChatRef; message: MessageFacts | { key: string }; change: ValueChange }
     | { type: 'mark.locate'; chat: ChatRef; mark: string; key: string }
     | { type: 'chat.update'; chat: ChatRef; change: ValueChange }
-    | { type: 'chat.texts'; chat: ChatRef; messages: MessageFacts[] }
+    | { type: 'chat.texts'; chat: ChatRef; messages: MessageFacts[]; /** With these, all of the chat is saved. */ complete?: boolean }
+    | { type: 'chat.list'; chats: ListedChat[] }
     | { type: 'chat.known'; chat: ChatRef }
     | { type: 'storage.import'; data: unknown; replace: boolean }
     | { type: 'texts.import'; texts: TextRecord[]; replace: boolean }
@@ -67,7 +68,8 @@ class TagalystStore {
             case 'mark.locate': return this.locateMark(this.locate(command.chat, source), command.mark, command.key);
             case 'chat.update': return this.updateChat(this.locate(command.chat, source), command.change);
             case 'chat.known': return this.texts.ofChat(this.locate(command.chat, source).key);
-            case 'chat.texts': return this.saveTexts(this.locate(command.chat, source), command.messages);
+            case 'chat.texts': return this.saveTexts(this.locate(command.chat, source), command.messages, command.complete === true);
+            case 'chat.list': return this.listChats(command.chats, source);
         }
         if (!source.own) throw new Error(`${(command as any).type} is not allowed here`);
         switch (command.type) {
@@ -156,14 +158,26 @@ class TagalystStore {
         });
     }
 
-    private async saveTexts(chat: ChatPlace, messages: MessageFacts[]) {
+    private async saveTexts(chat: ChatPlace, messages: MessageFacts[], complete: boolean) {
         await this.edit(chat, async record => {
             for (const message of messages) {
                 const found = Records.findMark(record, message.key);
                 if (found) await this.describe(found[1], message);
             }
         });
-        if ((await this.config()).keepTexts) await this.texts.save(chat.key, messages, this.now());
+        if (!(await this.config()).keepTexts) return null;
+        await this.texts.save(chat.key, messages, this.now());
+        if (complete) await this.edit(chat, record => { record.readAt = this.now(); });
+        return null;
+    }
+
+    /** From the site's list of chats: known by title, before they were ever opened. */
+    private async listChats(chats: ListedChat[], source: CommandSource) {
+        for (const { chatId, path, title } of chats) {
+            await this.edit(this.locate({ chatId, path }, source), record => {
+                if (!record.title && typeof title === 'string' && title) record.title = title.slice(0, 300);
+            });
+        }
         return null;
     }
 

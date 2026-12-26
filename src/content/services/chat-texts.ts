@@ -11,6 +11,9 @@ class ChatTextService {
     private static readonly batchSize = 200;
     private timer: number | null = null;
     private run = 0;
+    private working = 0;
+    /** The store knows that it has the whole chat. */
+    private saidComplete = false;
     private threadKey = '';
     /** What was saved of each message, to send only what is new. */
     private readonly sent = new Map<string, string>();
@@ -24,8 +27,16 @@ class ChatTextService {
         if (this.timer) clearTimeout(this.timer);
         const run = ++this.run;
         this.timer = window.setTimeout(() => {
-            this.capture(run, chat, keepTexts).catch(err => console.error('[tagalyst] saving texts failed', err));
+            this.timer = null;
+            this.working += 1;
+            this.capture(run, chat, keepTexts).catch(err => console.error('[tagalyst] saving texts failed', err))
+                .finally(() => { this.working -= 1; });
         }, ChatTextService.quietMs);
+    }
+
+    /** Everything seen so far is saved. */
+    get isIdle() {
+        return !this.timer && !this.working;
     }
 
     reset() {
@@ -34,11 +45,13 @@ class ChatTextService {
         this.timer = null;
         this.threadKey = '';
         this.sent.clear();
+        this.saidComplete = false;
     }
 
     private async capture(run: number, chat: ChatRecord | null, keepTexts: boolean) {
         const { threadKey } = this;
         const { items, complete } = this.index;
+        const whole = keepTexts && complete && this.index.endSeen;
         const batch: MessageFacts[] = [];
         let sliceEnd = performance.now() + ChatTextService.sliceMs;
         for (let i = 0; i < items.length; i++) {
@@ -70,6 +83,9 @@ class ChatTextService {
                 throw err;
             }
         }
+        if (!whole || run !== this.run || (this.saidComplete && !batch.length)) return;
+        await this.storage.saveTexts(threadKey, [], true);
+        this.saidComplete = true;
     }
 } // ChatTextService
 

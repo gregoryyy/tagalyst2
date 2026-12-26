@@ -365,6 +365,23 @@ class PageModel {
         return { chat, project: project || read(this.site.projectRow(projectId)) };
     }
 
+    /** All chats the page links to, whichever list they are in. */
+    listedChats(): Array<{ el: HTMLElement; chatId: string; path: string; title: string }> {
+        const found = new Map<string, { el: HTMLElement; chatId: string; path: string; title: string }>();
+        document.querySelectorAll<HTMLAnchorElement>('a[href]').forEach(el => {
+            const url = new URL(el.href, location.href);
+            const chatId = url.host === location.host && this.site.chatId(url.pathname);
+            if (!chatId || found.has(chatId) || Utils.isExtensionNode(el)) return;
+            const clone = el.cloneNode(true) as HTMLElement;
+            clone.querySelectorAll('[data-ext]').forEach(badge => badge.remove());
+            const text = clone.textContent?.replace(/\s+/g, ' ').trim() || '';
+            const { titleSeparator } = this.site;
+            const at = titleSeparator ? text.indexOf(titleSeparator) : -1;
+            found.set(chatId, { el, chatId, path: url.pathname, title: at > 0 ? text.slice(at + titleSeparator!.length).trim() : text });
+        });
+        return Array.from(found.values());
+    }
+
     /** The title of the browser tab without the site's name. */
     tabTitle(): string | null {
         const label = this.site.tabLabel || this.site.label;

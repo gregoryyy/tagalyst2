@@ -18,6 +18,8 @@ type ChatRecord = {
     starred?: boolean;
     promptCount?: number;
     charCount?: number;
+    /** When the whole chat was last saved, from its first message to its last. */
+    readAt?: number;
     /** Last change by the user, not last visit. */
     updatedAt?: number;
     marks: Record<string, Mark>;
@@ -62,6 +64,9 @@ type MessageFacts = {
     /** Markdown, so that later strategies can use paragraphs, lists and code. */
     text: string;
 };
+
+/** A chat as the site's list shows it. */
+type ListedChat = { chatId: string; path: string; title?: string };
 
 /** What to change, not the result: two tabs can then change the same chat. */
 type ValueChange = {
@@ -182,6 +187,7 @@ namespace Records {
         }
         if (into.createdAt && from.createdAt) merged.createdAt = Math.min(into.createdAt, from.createdAt);
         if (into.updatedAt && from.updatedAt) merged.updatedAt = Math.max(into.updatedAt, from.updatedAt);
+        if (into.readAt && from.readAt) merged.readAt = Math.max(into.readAt, from.readAt);
         return merged as T;
     }
 
@@ -283,7 +289,7 @@ namespace Records {
                 ...(typeof text === 'string' && typeof by === 'string' ? { snippet: { text, by } } : {}),
             };
         });
-        const record: ChatRecord = { ...clean(value, [...CHAT_FIELDS, 'updatedAt']), site, chatId, marks };
+        const record: ChatRecord = { ...clean(value, [...CHAT_FIELDS, 'readAt', 'updatedAt']), site, chatId, marks };
         // A link is something to click on: only to the site itself.
         try {
             const url = new URL(value.url);

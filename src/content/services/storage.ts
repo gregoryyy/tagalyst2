@@ -78,13 +78,25 @@ class StorageService {
         await this.send({ type: 'ask.done' });
     }
 
+    /** What this tab has to do while the library reads the user's chats; null in all other tabs. */
+    async readingTask(): Promise<{ list: true } | { chatId: string; pauseMs: number } | null> {
+        return await this.send({ type: 'read.task' }) as { list: true } | { chatId: string; pauseMs: number } | null;
+    }
+
+    async readingAlive() { await this.send({ type: 'read.alive' }); }
+    async readingListed(chats: ListedChat[], last: boolean) { await this.send({ type: 'read.listed', chats, last }); }
+    async readingFinished(result: { chatId: string; complete: boolean }) { await this.send({ type: 'read.finished', result }); }
+    async readingFailed(chatId: string) { await this.send({ type: 'read.failed', chatId }); }
+    async readingProceed() { await this.send({ type: 'read.proceed' }); }
+
     /** What the library has of this chat. */
     async readTexts(threadKey: string): Promise<TextRecord[]> {
         return (await this.send({ type: 'chat.known', chat: this.chatRef(threadKey) }) as TextRecord[] | null) || [];
     }
 
-    async saveTexts(threadKey: string, messages: MessageFacts[]) {
-        await this.send({ type: 'chat.texts', chat: this.chatRef(threadKey), messages });
+    /** `complete`: with these, all of the chat is saved. */
+    async saveTexts(threadKey: string, messages: MessageFacts[], complete = false) {
+        await this.send({ type: 'chat.texts', chat: this.chatRef(threadKey), messages, ...(complete ? { complete } : {}) });
     }
 
     /**
