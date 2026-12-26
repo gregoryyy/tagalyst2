@@ -670,7 +670,14 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
             const walk = async (dir: any, at: string) => {
                 for await (const entry of dir.values()) {
                     if (entry.kind === 'directory') await walk(entry, `${at}${entry.name}/`);
-                    else found[at + entry.name] = await (await entry.getFile()).text();
+                    else {
+                        // A renamed file can go while this is reading.
+                        const content = await entry.getFile().then((file: File) => file.text()).catch((err: Error) => {
+                            if (err.name !== 'NotFoundError') throw err;
+                            return null;
+                        });
+                        if (content !== null) found[at + entry.name] = content;
+                    }
                 }
             };
             await walk(await (await navigator.storage.getDirectory()).getDirectoryHandle('My chats'), '');
@@ -748,6 +755,76 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
             expect((await mark('alpha', 'a-a1')).tags).toEqual(['x']);
             await library.click('#document-close');
             await until(() => library.$eval('.columns', (el: HTMLElement) => el.hidden), false);
+            expect(failed).toEqual([]);
+        } finally {
+            await library.close();
+        }
+    });
+
+    it('puts a question with excerpts from the library into a new chat, and leaves sending to the user', async () => {
+        const send = (command: object) => options.evaluate((c: any) => (globalThis as any).chrome.runtime.sendMessage(c), command);
+        await send({ type: 'texts.clear' });
+        await open('/c/alpha');
+        await until(async () => (await texts()).length, ALPHA.length, 8000);
+        const { library, failed, search } = await openLibrary();
+        const field = () => page.evaluate(() => {
+            const el = document.querySelector('#prompt-textarea[contenteditable]') as HTMLElement | null;
+            return el ? el.innerText : null;
+        });
+        /** The new tab cannot be given the synthetic page before it loads, so load it again. */
+        const ask = async (path: string) => {
+            await page?.close();
+            const created = new Promise<any>(resolve => browser.once('targetcreated', resolve));
+            await library.bringToFront();
+            await library.click('#ask-open');
+            const target = await created;
+            await prepare(await target.page());
+            await page.goto(`https://chatgpt.com${path}`);
+        };
+        const waiting = () => options.evaluate(async () =>
+            Object.keys(await (globalThis as any).chrome.storage.session.get(null)).filter(key => key.startsWith('ask:')).length);
+        try {
+            await search('Which needles did I ask for?');
+            await library.click('#ask-start');
+            const boxes = () => library.$$eval('#ask-sources article', (els: HTMLElement[]) => els.map(el => [
+                el.dataset.id!.split('#')[1], (el.querySelector('input') as HTMLInputElement).checked]));
+            await until(async () => (await boxes()).some(([id, on]: [string, boolean]) => id === 'a-a1' && on), true);
+            const n = (await boxes()).filter(([, on]: [string, boolean]) => on).length;
+            expect(await library.$eval('#ask-status', (el: Element) => el.textContent)).toMatch(new RegExp(`^${n} of `));
+
+            await library.evaluate(() => {
+                (navigator.clipboard as any).writeText = async (text: string) => { (window as any).copied = text; };
+                document.getElementById('ask-copy')!.click();
+            });
+            await until(() => library.evaluate(() => /My question: Which needles did I ask for\?$/.test((window as any).copied)), true);
+            const text: string = await library.evaluate(() => (window as any).copied);
+            expect(text).toContain('Link: https://chatgpt.com/c/alpha\n');
+            expect(text).toContain('Short needle answer needle paragraph 1.');
+
+            await ask('/');
+            // innerText counts empty lines twice.
+            const lines = (value: string | null) => value?.replace(/\n+/g, '\n');
+            await until(async () => lines(await field()), lines(text), 8000);
+            await until(() => page.evaluate(`/Look them over/.test(${FIND}('#ext-notice')?.textContent || '')`), true);
+            expect(page.url()).toBe('https://chatgpt.com/');
+            await until(waiting, 0, 8000);
+            // Reloading or a new chat in this tab does not ask again.
+            await page.reload();
+            await sleep(2500);
+            expect((await field())!.trim()).toBe('');
+
+            // A draft stays; what is unchecked is not sent.
+            await library.$$eval('#ask-sources input', (els: HTMLInputElement[]) => els.slice(1).filter(el => el.checked).forEach(el => el.click()));
+            await ask('/?draft=My%20draft');
+            await until(async () => /^My draft\n+Answer the question[\s\S]*<excerpt 1>[\s\S]*My question: Which needles/.test(await field() || ''), true, 8000);
+            expect(await field()).not.toContain('<excerpt 2>');
+
+            // Typing in the search field goes back to searching.
+            await until(waiting, 0, 8000);
+            await library.focus('#query');
+            await library.keyboard.type('x');
+            await until(() => library.$eval('#ask', (el: HTMLElement) => el.hidden), true);
+            expect(errors).toEqual([]);
             expect(failed).toEqual([]);
         } finally {
             await library.close();

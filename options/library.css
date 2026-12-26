@@ -35,7 +35,7 @@ input[type="search"], select, .editor input, .editor textarea { padding: 7px 10p
 header { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 24px; background: var(--page); border-bottom: 1px solid var(--line); }
 h1 { margin: 0 14px 0 0; font-size: 20px; }
 #query { flex: 1 1 260px; max-width: 640px; }
-#copy { margin-left: auto; }
+#ask-start { margin-left: auto; }
 
 .columns { display: grid; grid-template-columns: 220px minmax(0, 760px); gap: 36px; padding: 18px 24px 60px; }
 fieldset { margin: 0 0 18px; padding: 0; border: 0; }
@@ -93,6 +93,17 @@ mark { background: var(--found); color: inherit; border-radius: 2px; }
 #sources h2 { margin-bottom: 6px; font-size: 13px; }
 #sources button { margin-bottom: 4px; padding: 3px 9px; font-size: 13px; white-space: normal; text-align: left; }
 #sources p { margin: 0 0 8px; font-size: 13px; color: var(--muted); }
+
+#ask > label { display: block; margin-bottom: 4px; font-weight: 600; }
+#ask-question { box-sizing: border-box; width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--page); resize: vertical; }
+.ask-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+.ask-bar #ask-open { font-weight: 600; background: var(--soft); }
+.ask-bar label { margin-right: auto; }
+#ask-note, #ask-status { margin: 0 0 10px; font-size: 13px; color: var(--muted); }
+.source-head { display: flex; align-items: start; gap: 8px; }
+.source { flex: 1; font-weight: 600; cursor: pointer; overflow-wrap: anywhere; }
+.source input { margin: 0 8px 0 0; }
+.asked { margin: 0 0 6px; padding: 5px 10px; border-radius: 8px; background: var(--note); overflow-wrap: anywhere; }
 
 #document { max-width: 808px; padding: 18px 24px 60px; }
 .document-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

@@ -17,6 +17,7 @@
 /// <reference path="./content/services/dom-watcher.ts" />
 /// <reference path="./content/services/page-health.ts" />
 /// <reference path="./content/services/appearance.ts" />
+/// <reference path="./content/services/ask.ts" />
 
 /**
  * Tagalyst 2 — content script (MV3)
@@ -334,5 +335,8 @@ storageService.ready()
         console.error('[tagalyst] storage is not ready', err);
         Utils.notify('Tagalyst could not open its storage. Your marks are not shown and nothing is saved. Reload the page to try again.');
     })
-    .then(() => pageController.sync())
+    .then(() => {
+        new AskService(storageService).start().catch(err => console.warn('[tagalyst] question', err));
+        return pageController.sync();
+    })
     .catch(err => console.error('[tagalyst] start failed', err));

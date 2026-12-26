@@ -60,15 +60,41 @@ declare function importScripts(...paths: string[]): void;
         return jump?.chatId === chatId ? jump.target : null;
     };
 
+    /** Opens a new chat. The page fetches the question from here, and the user sends it. */
+    const openQuestion = async (site: string, text: unknown) => {
+        const info = Object.prototype.hasOwnProperty.call(SITES, site) ? SITES[site] : null;
+        if (!info?.newChatPath || typeof text !== 'string' || !text) throw new Error('This site takes no questions');
+        const tab = await api.tabs.create({ url: `https://${info.hosts[0]}${info.newChatPath}` });
+        await api.storage.session.set({ [`ask:${tab.id}`]: { site, text } });
+    };
+
+    const pendingQuestion = async (tabId: number, site: string) => {
+        const key = `ask:${tabId}`;
+        const question = (await api.storage.session.get(key))[key];
+        return question?.site === site ? question.text : null;
+    };
+
+    api.tabs.onRemoved.addListener((tabId: number) => { api.storage.session.remove([`ask:${tabId}`, `jump:${tabId}`]); });
+
+    const handOver = (message: any, source: CommandSource | null, tabId: number): Promise<unknown> | null => {
+        if (source?.own === true) {
+            if (message.type === 'jump.open') return openChat(message.url, message.target);
+            if (message.type === 'ask.open') return openQuestion(message.site, message.text);
+        } else if (source) {
+            if (message.type === 'jump.take') return takeJump(tabId, message.chatId);
+            if (message.type === 'ask.get') return pendingQuestion(tabId, source.site);
+            if (message.type === 'ask.done') return api.storage.session.remove(`ask:${tabId}`);
+        }
+        return null;
+    };
+
     api.runtime.onMessage.addListener((message: any, sender: any, respond: (answer: unknown) => void) => {
         if (message?.type === 'tagalyst.health') {
             if (sender.id === api.runtime.id && sender.tab?.id) show(sender.tab.id, Array.isArray(message.warnings) ? message.warnings.map(String) : []);
             return undefined;
         }
-        if (/^jump\./.test(message?.type)) {
-            const source = sourceOf(sender);
-            const task = message.type === 'jump.open' && source?.own === true ? openChat(message.url, message.target)
-                : message.type === 'jump.take' && source?.own === false ? takeJump(sender.tab.id, message.chatId) : null;
+        if (/^(jump|ask)\./.test(message?.type)) {
+            const task = handOver(message, sourceOf(sender), sender.tab?.id);
             if (!task) return undefined;
             task.then(value => respond({ ok: true, value }), err => respond({ ok: false, error: String(err?.message || err) }));
             return true;

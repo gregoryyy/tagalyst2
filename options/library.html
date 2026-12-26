@@ -15,6 +15,7 @@
             <option value="relevance">Best match</option>
             <option value="newest">Newest</option>
         </select>
+        <button id="ask-start" type="button" title="Ask a question about your chats">Ask</button>
         <button id="copy" type="button" title="Copy all results with their full text">Copy as Markdown</button>
         <button id="documents" type="button" title="Put the messages with one label together">Documents</button>
         <button id="settings" type="button">Settings</button>
@@ -33,11 +34,30 @@
             </section>
         </aside>
         <main>
-            <p id="count" role="status">Loading…</p>
             <p id="status" role="alert"></p>
-            <p id="empty" hidden></p>
-            <div id="results"></div>
-            <button id="more" type="button" hidden>Show more</button>
+            <section id="ask" aria-label="Question" hidden>
+                <label for="ask-question">Your question</label>
+                <textarea id="ask-question" rows="3"></textarea>
+                <div class="ask-bar">
+                    <button id="ask-open" type="button" disabled></button>
+                    <button id="ask-copy" type="button" disabled>Copy instead</button>
+                    <label>Amount <select id="ask-size">
+                        <option value="8000">Small</option>
+                        <option value="20000" selected>Medium</option>
+                        <option value="50000">Large</option>
+                    </select></label>
+                    <button id="ask-close" type="button">Back to search</button>
+                </div>
+                <p id="ask-note"></p>
+                <p id="ask-status" role="status"></p>
+                <div id="ask-sources"></div>
+            </section>
+            <div id="found">
+                <p id="count" role="status">Loading…</p>
+                <p id="empty" hidden></p>
+                <div id="results"></div>
+                <button id="more" type="button" hidden>Show more</button>
+            </div>
         </main>
     </div>
     <section id="document" hidden>
@@ -71,6 +91,8 @@
     <script src="library/folder.js"></script>
     <script src="library/sources.js"></script>
     <script src="library/document-view.js"></script>
+    <script src="library/ask.js"></script>
+    <script src="library/ask-view.js"></script>
     <script src="library/library.js"></script>
 </body>
 </html>

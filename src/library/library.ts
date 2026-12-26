@@ -2,6 +2,7 @@
 /// <reference path="./markdown-view.ts" />
 /// <reference path="./document-view.ts" />
 /// <reference path="./sources.ts" />
+/// <reference path="./ask-view.ts" />
 /// <reference path="../shared/config.ts" />
 /// <reference path="../shared/storage.ts" />
 
@@ -41,6 +42,22 @@ class LibraryPage {
         if (!shown) this.search(false);
     });
 
+    private readonly askView = new AskView({
+        send: command => this.send(command),
+        docs: () => this.docs,
+        open: doc => this.open(doc),
+        filter: hits => {
+            const now = Date.now();
+            this.renderFacets(hits, now);
+            return LibrarySearch.filter(hits, this.choice, now);
+        },
+        fail: err => this.fail(err),
+    }, shown => {
+        ['found', 'sort', 'copy'].forEach(id => { this.byId(id).hidden = shown; });
+        this.byId('status').textContent = '';
+        if (!shown) this.search(false);
+    });
+
     private readonly sources = new LibrarySources({
         send: command => this.send(command),
         content: () => ({ chats: this.chats, texts: this.texts }),
@@ -50,7 +67,11 @@ class LibraryPage {
     async start() {
         let timer = 0;
         const later = (action: () => unknown, ms: number) => { clearTimeout(timer); timer = window.setTimeout(action, ms); };
-        this.query.addEventListener('input', () => later(() => this.search(), 120));
+        this.query.addEventListener('input', () => { this.askView.close(); later(() => this.search(), 120); });
+        this.byId('ask-start').addEventListener('click', () => {
+            this.documentView.close();
+            this.askView.show(this.query.value);
+        });
         this.sortBy.addEventListener('change', () => this.search());
         this.byId('copy').addEventListener('click', () => this.copy());
         this.byId('more').addEventListener('click', () => { this.shown += LibraryPage.pageSize; this.render(); });
@@ -126,6 +147,10 @@ class LibraryPage {
 
     private search(fromStart = true) {
         if (this.editing || this.documentView.isOpen) return;
+        if (this.askView.isOpen) {
+            this.askView.refresh();
+            return;
+        }
         if (fromStart) this.shown = LibraryPage.pageSize;
         const now = Date.now();
         const query = this.query.value;

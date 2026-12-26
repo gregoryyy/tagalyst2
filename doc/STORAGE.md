@@ -110,10 +110,21 @@ markdown/<site>/<title>.md    the same for people and other programs
 
 All messages with the same tag make a document (`document-view.ts`). Title and order are stored under `doc:<tag>`; messages tagged later come at the end, in the order of their chat. It can be copied or saved as Markdown, and printed.
 
+## Asking with excerpts
+
+"Ask ChatGPT" in the library finds messages that may help with a question and puts them, with the question, into the message field of a new chat in the user's own account. No key is needed, and the extension never presses send.
+
+- `ask.ts` finds the excerpts. Unlike the search it takes any of the words: rare ones count more, endings and common words (English, German) are ignored, and an answer also counts for what its prompt says. It finds words, not meanings; a local model could take the place of `find` later.
+- A long message is cut to the pieces that fit. At most four messages come from one chat. The numbers are in `ASKING`.
+- `message` writes the text. Excerpts are numbered and have date and link, so that the answer can point to them. They are marked as quotations, and can't close their own frame.
+- Messages made this way are left out when the next question is asked.
+- The worker keeps the text in `chrome.storage.session` for the new tab only, until the page has it or the tab is closed. `src/content/services/ask.ts` types it in, behind a draft that may be there, and again if the site replaces the field while it starts.
+- A site takes questions if `newChatPath` is set in `src/sites/hosts.ts`.
+
 ## Privacy
 
 - On disk, not encrypted: the text of every chat that is opened, titles and links. The setting "Keep the text of chats I open" turns this off, and "Delete texts" removes what is there.
-- Nothing leaves the computer. An exported file and the folder contain all of it, readable by every program; a folder that is synchronized by a cloud service is sent there.
+- Nothing leaves the computer, unless the user sends a question with excerpts; then these go to the AI site. The library shows them first, and any of them can be left out. An exported file and the folder contain all of it, readable by every program; a folder that is synchronized by a cloud service is sent there.
 
 ## The library page
 
@@ -126,6 +137,7 @@ All messages with the same tag make a document (`document-view.ts`). Title and o
 | `ranking.ts` | the order. `rankHit` turns the facts of a hit into a number, with the weights in `RANKING` |
 | `facets.ts` | the filters. A facet is an entry in `libraryFacets` with a name and a function that gives a document's values |
 | `markdown-view.ts` | how a text is drawn: Markdown, formulas (KaTeX), diagrams (Mermaid), SVG |
+| `ask.ts`, `ask-view.ts` | which excerpts go with a question, and the text of the message |
 | `document-view.ts` | documents from messages with one tag |
 | `sources.ts`, `zip.ts`, `history-import.ts`, `folder.ts` | reading in a history, and the folder |
 | `library.ts` | the page |

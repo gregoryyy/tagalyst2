@@ -234,6 +234,13 @@ class PageModel {
         return input?.closest('form') || input;
     }
 
+    /** Where the user types. The page may have others, hidden or for the time until it has started. */
+    messageField(): HTMLElement | null {
+        const fields = Array.from(document.querySelectorAll<HTMLElement>(this.site.composer))
+            .filter(el => (el.isContentEditable || el instanceof HTMLTextAreaElement) && el.getClientRects().length);
+        return fields.find(el => el.isContentEditable) || fields[0] || null;
+    }
+
     chatList(): ChatList | null {
         for (const variant of this.site.chatList) {
             const found = variant.find();

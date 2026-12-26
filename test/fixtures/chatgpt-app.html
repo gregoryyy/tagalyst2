@@ -74,7 +74,17 @@
 
   function mount() {
     const id = (location.pathname.match(/\/c\/([^/]+)/) || [])[1];
-    if (!id) { main.innerHTML = '<h1>Home</h1>'; return; }
+    if (!id) {
+      // The page as served has a plain field; the editor takes its place when the page has started.
+      main.innerHTML = '<h1>Home</h1><form><textarea id="prompt-textarea"></textarea></form>';
+      setTimeout(() => {
+        const form = main.querySelector('form');
+        if (location.pathname !== '/' || !form) return;
+        form.innerHTML = '<textarea style="display: none"></textarea><div id="prompt-textarea" contenteditable="true" style="white-space: pre-wrap"></div>';
+        form.lastChild.textContent = new URLSearchParams(location.search).get('draft') || '';
+      }, 1500);
+      return;
+    }
     main.innerHTML = '<header><button aria-label="Model selector">Model</button></header><div class="scroller"><div class="thread">' +
       threads[id].map(turnHtml).join('') +
       '</div></div><form><div id="prompt-textarea" contenteditable="true"></div></form>';

@@ -60,6 +60,7 @@ Note: Tagalyst 1 was not robust in the insane ChatGPT frontend structure. This v
 
 ## Notes
 - **Library**: click the extension's icon, then “Open library”. It searches the text, titles, tags, notes and highlights of all chats you have opened, with filters, and leads to the message in its chat. Formulas, Mermaid diagrams, tables and SVG are drawn.
+  - **Ask ChatGPT** finds excerpts that fit a question and puts both into a new ChatGPT chat. You check them and press send; nothing is sent before that.
   - **Documents** puts all messages with the same tag together, in the order you choose, to copy, save as Markdown or print.
   - **Add ChatGPT history…** reads the export file from ChatGPT (Settings → Data controls → Export data), so chats you have not opened are found too.
   - **Keep a copy in a folder…** writes every chat as Markdown and JSON to a folder on your disk while the library is open.

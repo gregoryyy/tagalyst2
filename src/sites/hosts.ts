@@ -4,6 +4,8 @@ type SiteInfo = {
     hosts: string[];
     chatId(path: string): string | null;
     chatPath(chatId: string): string;
+    /** Where a new chat starts. Set it if a question can be put into the page there. */
+    newChatPath?: string;
 };
 
 /**
@@ -16,6 +18,7 @@ const SITES: Record<string, SiteInfo> = {
         hosts: ['chatgpt.com', 'chat.openai.com'],
         chatId: path => path.match(/\/c\/([^/?#]+)/)?.[1] || null,
         chatPath: id => `/c/${id}`,
+        newChatPath: '/',
     },
 };
 

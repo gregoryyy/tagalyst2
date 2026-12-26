@@ -69,6 +69,15 @@ class StorageService {
         return await this.send({ type: 'jump.take', chatId: this.chatRef(threadKey).chatId }) as JumpTarget | null;
     }
 
+    /** What the library wants to have asked in this tab. It stays until `questionDone`: a login may come between. */
+    async pendingQuestion(): Promise<string | null> {
+        return await this.send({ type: 'ask.get' }) as string | null;
+    }
+
+    async questionDone() {
+        await this.send({ type: 'ask.done' });
+    }
+
     async saveTexts(threadKey: string, messages: MessageFacts[]) {
         await this.send({ type: 'chat.texts', chat: this.chatRef(threadKey), messages });
     }
