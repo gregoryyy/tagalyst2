@@ -48,10 +48,20 @@
       ['assistant', 'g-a1', p('Gamma answer', 30)],
     ],
   };
+  // Formulas, a diagram as source, one of which only the picture is left, and an icon.
+  const tex = (source, shown) => `<span class="katex"><span class="katex-mathml"><math><semantics><mrow><mi>${shown}</mi></mrow><annotation encoding="application/x-tex">${source}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true">${shown}</span></span>`;
+  threads.rich = [
+    ['user', 'r-u1', 'Show me $5 worth of formulas'],
+    ['assistant', 'r-a1', `<h2>Energy</h2><p>Inline ${tex('E = mc^2', 'E=mc2')} costs $5 or snake_case.</p><p><span class="katex-display">${tex('\\int_0^1 x\\,dx', 'int')}</span></p>` +
+      '<pre><div>mermaid</div><code class="language-mermaid">graph TD\n  A[Start] --&gt; B[End]</code></pre>' +
+      '<pre><svg width="16" height="16" viewBox="0 0 16 16"><path d="M0 0h16"/></svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 80" class="flowchart"><style>.x{fill:red}</style><rect class="x" width="180" height="60"/><text x="10" y="30">Only drawn</text></svg></pre>'],
+  ];
   // 500 prompts, all mounted, with headings in the answers.
   threads.long = Array.from({ length: 1000 }, (_, i) => i % 2
     ? ['assistant', `l-a${(i + 1) / 2}`, '<h1>Heading in an answer</h1>' + p(`Answer ${(i + 1) / 2}`, 3)]
     : ['user', `l-u${i / 2 + 1}`, `Question ${i / 2 + 1}`]);
+  // ?dark: the site's dark theme.
+  if (new URLSearchParams(location.search).has('dark')) document.body.style.cssText = 'background: rgb(33, 33, 33); color: #ececec';
   const nav = document.querySelector('nav');
   const main = document.querySelector('main');
   nav.innerHTML = '<a href="/">Home</a><a href="/g/g-p-1/project">Project</a>' +

@@ -215,6 +215,11 @@ class PageModel {
         return null;
     }
 
+    /** What the messages are painted on. */
+    chatArea(): HTMLElement | null {
+        return document.querySelector<HTMLElement>('main');
+    }
+
     pageHeader(): HTMLElement | null {
         return Array.from(document.querySelectorAll<HTMLElement>(this.site.pageHeader))
             .find(el => !this.closestMessage(el)) || null;

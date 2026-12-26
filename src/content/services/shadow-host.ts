@@ -13,6 +13,8 @@ class ShadowHostService {
     private root: ShadowRoot | null = null;
     private booted = false;
     private styleLoaded = false;
+    /** Called when the overlays have their looks, and with them their size. */
+    onStyled: () => void = () => undefined;
 
     /**
      * Idempotently creates the shadow host and adopts the extension stylesheet.
@@ -47,7 +49,7 @@ class ShadowHostService {
             const url = runtime.getURL('content/content.css');
             fetch(url)
                 .then(r => r.ok ? r.text() : Promise.reject(new Error(`HTTP ${r.status}`)))
-                .then(text => this.applyStylesheet(text))
+                .then(text => { this.applyStylesheet(text); this.onStyled(); })
                 .catch(err => console.error('[tagalyst] shadow stylesheet load failed', err));
         } catch (err) {
             console.error('[tagalyst] shadow boot', err);

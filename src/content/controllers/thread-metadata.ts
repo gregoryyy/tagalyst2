@@ -59,14 +59,14 @@ class ThreadMetadataController {
         header.style.borderRadius = '12px';
         header.innerHTML = `
             <div class="ext-thread-meta-left" style="display:flex;flex-direction:column;gap:0;flex:1 1 auto;min-width:0;">
-                <div class="ext-thread-meta-project" style="font-size:11px;color:#555;font-weight:600;line-height:1.2;display:none;"></div>
+                <div class="ext-thread-meta-project" style="font-size:11px;color:var(--ext-muted);font-weight:600;line-height:1.2;display:none;"></div>
                 <div class="ext-thread-meta-name" contenteditable="true" aria-label="Thread name" style="font-size:15px;font-weight:600;line-height:1.3;"></div>
-                <div class="ext-thread-meta-sub" style="display:flex;flex-wrap:wrap;gap:6px;font-size:12px;color:#444;align-items:center;margin-top:-2px;">
+                <div class="ext-thread-meta-sub" style="display:flex;flex-wrap:wrap;gap:6px;font-size:12px;color:var(--ext-muted);align-items:center;margin-top:-2px;">
                     <span class="ext-thread-meta-length"></span>
                     <span class="ext-thread-meta-chars"></span>
                     <span class="ext-thread-meta-tags"></span>
                     <span class="ext-thread-meta-note"></span>
-                    <span class="ext-thread-meta-title-changed" style="display:none;color:#2b7a0b;font-weight:600;">Title changed</span>
+                    <span class="ext-thread-meta-title-changed" style="display:none;color:var(--ext-accent);font-weight:600;">Title changed</span>
                 </div>
             </div>
             <div class="ext-thread-meta-right ext-toolbar" style="display:flex;gap:6px;flex-shrink:0;padding:0;border:none;box-shadow:none;background:transparent;">

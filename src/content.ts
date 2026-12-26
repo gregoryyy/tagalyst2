@@ -16,6 +16,7 @@
 /// <reference path="./sites/current.ts" />
 /// <reference path="./content/services/dom-watcher.ts" />
 /// <reference path="./content/services/page-health.ts" />
+/// <reference path="./content/services/appearance.ts" />
 
 /**
  * Tagalyst 2 — content script (MV3)
@@ -169,6 +170,7 @@ class PageController {
             toolbarController.removeAll();
         }
         this.ensureMetadataHeader();
+        panelRoom.update();
         requestRender();
     }
 
@@ -223,6 +225,7 @@ class PageController {
         });
         highlightController.init();
         keyboardController.attach(container);
+        panelRoom.watch(container);
         this.applySurfaces();
         domWatcher.watchContainer(container);
     }
@@ -230,6 +233,7 @@ class PageController {
     private unmount() {
         this.container = null;
         jumpService.stop();
+        panelRoom.reset();
         domWatcher.watchContainer(null);
         threadRenderService.reset();
         editorController.teardown();
@@ -261,6 +265,9 @@ class PageController {
     }
 } // PageController
 
+const panelRoom = new PanelRoom();
+shadowHostService.onStyled = () => panelRoom.update();
+new ThemeService(() => sitePage.chatArea()).start();
 const jumpService = new JumpService(threadIndex);
 chrome.runtime?.onMessage?.addListener((message, _sender, respond) => {
     if (message?.type !== 'tagalyst.jump') return;

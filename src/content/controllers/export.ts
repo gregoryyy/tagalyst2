@@ -6,19 +6,26 @@ class ExportController {
     /**
      * Copies Markdown for either the whole thread or focused messages only.
      */
-    copyThread(_container: HTMLElement, focusOnly: boolean) {
+    async copyThread(container: HTMLElement, focusOnly: boolean) {
         try {
+            if (!focusOnly && !threadIndex.complete) {
+                Utils.notify('Loading the whole chat… Scroll or press a key to stop.');
+                await jumpService.loadAll(container, count => Utils.notify(`Loading the whole chat… ${count} messages. Scroll or press a key to stop.`));
+            }
             const markdown = this.buildMarkdown(threadIndex.items, focusOnly, threadIndex.complete);
             if (!markdown) {
                 Utils.notify('Nothing copied: no message is marked.');
                 return;
             }
-            this.writeToClipboard(markdown);
-            if (!focusOnly && !threadIndex.complete) {
-                Utils.notify('Copied the messages loaded so far. Scroll up through the chat to load the rest, then copy again.');
+            await navigator.clipboard.writeText(markdown);
+            if (!threadIndex.complete) {
+                Utils.notify(focusOnly ? 'Copied the marked messages of the part loaded so far.' : 'Copied only the part that was loaded.');
+            } else if (!focusOnly) {
+                Utils.notify(`Copied ${threadIndex.items.length} messages.`);
             }
         } catch (err) {
             console.error('Export failed', err);
+            Utils.notify('Copying failed. Click into the page and try again.');
         }
     }
 
@@ -68,10 +75,6 @@ class ExportController {
     private stripExtensionNodes(root: HTMLElement) {
         root.querySelectorAll(`[${EXT_ATTR}]`).forEach(node => node.remove());
         root.querySelectorAll('button').forEach(node => node.remove());
-        root.querySelectorAll('svg').forEach(node => node.remove());
-    }
-
-    private writeToClipboard(md: string) {
-        navigator.clipboard.writeText(md).catch(err => console.error('Export failed', err));
+        root.querySelectorAll('svg').forEach(node => { if (!MarkdownSerializer.isDrawing(node)) node.remove(); });
     }
 } // ExportController

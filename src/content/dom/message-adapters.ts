@@ -39,7 +39,7 @@ class DomMessageAdapter implements MessageAdapter {
     getText(): string {
         if (this.textCache !== null) return this.textCache;
         const walker = this.element.ownerDocument.createTreeWalker(this.element, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
-            acceptNode: node => node.nodeType === 1 && (node as Element).hasAttribute(EXT_ATTR)
+            acceptNode: node => node.nodeType === 1 && ((node as Element).hasAttribute(EXT_ATTR) || (node as Element).localName === 'style')
                 ? NodeFilter.FILTER_REJECT
                 : NodeFilter.FILTER_ACCEPT,
         });

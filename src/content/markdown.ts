@@ -72,6 +72,8 @@ class MarkdownSerializer {
                 return this.renderBlockquote(el, ctx);
             case 'a':
                 return this.renderLink(el, ctx);
+            case 'svg':
+                return this.renderDrawing(el, ctx);
             case 'img':
                 return this.renderImage(el);
             case 'hr':
@@ -128,7 +130,7 @@ class MarkdownSerializer {
         if (!text) return '';
         return text
             .replace(/\s+/g, ' ')
-            .replace(/([\\`*_{}\[\]])/g, '\\$1');
+            .replace(/([\\`*_{}\[\]$])/g, '\\$1');
     }
 
     private wrapBlock(content: string, ctx: MarkdownContext, verbatim = false) {
@@ -155,12 +157,41 @@ class MarkdownSerializer {
 
     private renderCodeBlock(el: HTMLElement, ctx: MarkdownContext) {
         const codeEl = el.querySelector('code');
-        const lang = codeEl ? this.extractLanguage(codeEl.className || '') : '';
+        const drawing = Array.from(el.querySelectorAll('svg')).find(MarkdownSerializer.isDrawing);
+        if (!codeEl && drawing) return this.renderDrawing(drawing, ctx);
         const content = codeEl ? codeEl.textContent || '' : el.textContent || '';
         const body = content.replace(/^\n+/, '').replace(/\s+$/, '');
+        const lang = (codeEl ? this.extractLanguage(codeEl.className || '') : '')
+            || (MarkdownSerializer.MERMAID.test(body) ? 'mermaid' : '');
+        return this.fenced(lang, body, ctx);
+    }
+
+    private fenced(lang: string, body: string, ctx: MarkdownContext) {
         const fence = '`'.repeat(Math.max(3, this.longestBacktickRun(body) + 1));
         const pad = ctx.insideListItem ? '\n' : '\n\n';
         return `${pad}${fence}${lang}\n${body}\n${fence}\n\n`;
+    }
+
+    /** How the source of a Mermaid diagram begins. */
+    private static readonly MERMAID = /^(%%\{.*\}%%\s*)?(graph|flowchart)\s+(TB|TD|BT|RL|LR)\b|^(sequenceDiagram|classDiagram|stateDiagram(-v2)?|erDiagram|gantt|gitGraph|mindmap|timeline|journey|quadrantChart|xychart-beta|pie(\s+(title|showData)\b.*)?)\s*$/m;
+    private static readonly maxDrawing = 300000;
+
+    /** A picture that is part of the text, not an icon. */
+    static isDrawing(svg: Element) {
+        if (svg.closest('.katex, button, a, [role="button"]')) return false;
+        const box = (svg.getAttribute('viewBox') || '').split(/[\s,]+/).map(Number);
+        const size = [svg.getAttribute('width'), svg.getAttribute('height')].map(value => (/^[\d.]+(px)?$/.test(value || '') ? parseFloat(value!) : NaN));
+        const known = size.filter(Number.isFinite);
+        if (known.length) return Math.max(...known) >= 64;
+        return svg.getAttribute('aria-hidden') !== 'true' && Math.max(box[2] || 0, box[3] || 0) >= 64;
+    }
+
+    /** Kept as SVG source. A diagram that was drawn from source is saved as that source if the page has it. */
+    private renderDrawing(svg: Element, ctx: MarkdownContext) {
+        if (!MarkdownSerializer.isDrawing(svg)) return '';
+        const source = new XMLSerializer().serializeToString(svg).replace(/\n\s*\n/g, '\n');
+        if (source.length > MarkdownSerializer.maxDrawing) return this.wrapBlock('[Drawing, too large to keep]', ctx, true);
+        return this.fenced('svg', source, ctx);
     }
 
     private extractLanguage(className: string) {

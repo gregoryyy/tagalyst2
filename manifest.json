@@ -59,6 +59,7 @@
                 "content/content/globals.js",
                 "content/content/services/page-report.js",
                 "content/content/services/page-health.js",
+                "content/content/services/appearance.js",
                 "content/content.js"
             ],
             "css": [

@@ -52,7 +52,9 @@ class ChatTextService {
             if (!keepTexts && !Records.findMark(chat, key)) continue;
             const ordinal = complete ? i : undefined;
             const prev = i > 0 ? (gapBefore ? undefined : items[i - 1].key) : (complete ? null : undefined);
-            const state = [adapter.getText().length, Utils.hashString(adapter.getText()), ordinal, prev].join('|');
+            // Formulas and diagrams can be drawn after the text is there.
+            const drawn = items[i].mounted ? adapter.element.querySelectorAll('svg, .katex, pre').length : markdown?.length;
+            const state = [drawn, adapter.getText().length, Utils.hashString(adapter.getText()), ordinal, prev].join('|');
             if (this.sent.get(key) === state) continue;
             if (!items[i].mounted && markdown === null) continue;
             batch.push(this.storage.describe(adapter, { ordinal, prev, ...(items[i].mounted ? {} : { text: markdown! }) }));

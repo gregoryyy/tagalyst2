@@ -327,6 +327,47 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
         expect(errors).toEqual([]);
     });
 
+    it('keeps formulas, diagram source and drawings, in copies and in the library', async () => {
+        await options.evaluate(() => (globalThis as any).chrome.runtime.sendMessage({ type: 'texts.clear' }));
+        await open('/c/rich');
+        await until(messagesWithToolbar, ['r-u1', 'r-a1']);
+        await click('#ext-export-all');
+        await until(async () => (await page.evaluate(() => navigator.clipboard.readText())).includes('Show me $5'), true);
+        const md: string = await page.evaluate(() => navigator.clipboard.readText());
+        expect(md).toContain('Inline $E = mc^2$ costs \\$5 or snake\\_case.');
+        expect(md).toContain('$$\n\\int_0^1 x\\,dx\n$$');
+        expect(md).toContain('```mermaid\ngraph TD\n  A[Start] --> B[End]\n```');
+        expect(md).toMatch(/```svg\n<svg [^>]*viewBox="0 0 200 80"[\s\S]*Only drawn[\s\S]*<\/svg>\n```/);
+        expect(md.match(/<svg/g)).toHaveLength(1);
+        await until(async () => (await texts()).find(t => t.key === 'r-a1')?.text === md.split('### 1. Response\n\n')[1], true, 8000);
+        expect(errors).toEqual([]);
+    });
+
+    it('follows the dark theme, and makes room for the panels in narrow windows', async () => {
+        await open('/c/alpha?dark=1');
+        await until(messagesWithToolbar, ALPHA);
+        const look = () => page.evaluate(`(() => {
+            const panel = ${FIND}('.ext-top-frame');
+            const bright = value => value.match(/[\\d.]+/g).slice(0, 3).reduce((a, b) => a + Number(b), 0) / 3;
+            const { backgroundColor, color } = getComputedStyle(panel);
+            const right = Math.max(...Array.from(document.querySelectorAll('.markdown, .ext-toolbar-row')).map(el => el.getBoundingClientRect().right));
+            const left = Math.min(...['#ext-top-panels', '#ext-page-controls'].map(id => ${FIND}(id).getBoundingClientRect().left));
+            return { surface: bright(backgroundColor), text: bright(color), free: left - right, room: !!document.querySelector('.ext-panel-room') };
+        })()`);
+        await until(async () => (await look()).surface < 80, true);
+        expect((await look()).text).toBeGreaterThan(180);
+        await until(async () => { const l = await look(); return l.free >= 0 && l.room; }, true);
+        await page.evaluate(() => { document.body.style.background = 'white'; });
+        await until(async () => (await look()).surface > 200, true);
+        await page.setViewport({ width: 900, height: 900 });
+        await until(async () => (await look()).free >= 0, true);
+        await page.addStyleTag({ content: 'article { max-width: 500px; margin: auto; }' });
+        await page.setViewport({ width: 1600, height: 900 });
+        await until(async () => (await look()).room, false);
+        expect((await look()).free).toBeGreaterThan(0);
+        expect(errors).toEqual([]);
+    });
+
     it('scrolls the thread from the overview ruler', async () => {
         await open('/c/alpha');
         await until(messagesWithToolbar, ALPHA);
@@ -831,6 +872,26 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
             expect((md.match(/^### \d+\. Prompt$/gm) || []).length).toBe(60);
             expect((md.match(/^### \d+\. Response$/gm) || []).length).toBe(60);
             expect(md).toContain('Question 60\n  indented');
+            expect(errors).toEqual([]);
+        });
+
+        it('loads the whole chat before copying it, and returns to where it was', async () => {
+            await open('/c/virtual?layout=2026&n=60');
+            await until(allHaveToolbars, true);
+            await scrollTo(0.8);
+            await sleep(500);
+            const place = () => page.evaluate(() => {
+                const el = Array.from(document.querySelectorAll('.turn')).find(turn => turn.getBoundingClientRect().bottom > 100)!;
+                return [(el as HTMLElement).dataset.turnKey, Math.round(el.getBoundingClientRect().top / 10)];
+            });
+            const before = await place();
+            await click('#ext-export-all');
+            await until(async () => /^Copied 120 messages/.test(await text('#ext-notice') || ''), true, 20000);
+            const md: string = await page.evaluate(() => navigator.clipboard.readText());
+            const numbers = Array.from(md.matchAll(/^Question (\d+)$/gm)).map(m => Number(m[1]));
+            expect(numbers).toEqual(Array.from({ length: 60 }, (_, i) => i + 1));
+            expect(md.match(/^Answer \d+$/gm)).toHaveLength(60);
+            await until(place, before);
             expect(errors).toEqual([]);
         });
 
