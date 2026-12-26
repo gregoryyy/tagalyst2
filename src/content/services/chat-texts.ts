@@ -39,6 +39,17 @@ class ChatTextService {
         return !this.timer && !this.working;
     }
 
+    /** Resolves when the whole chat is saved; false when it isn't, such as when texts are not kept. */
+    async whenWhole(): Promise<boolean> {
+        const { threadKey } = this;
+        const end = performance.now() + 15000;
+        while (threadKey === this.threadKey && performance.now() < end) {
+            if (this.isIdle) return this.saidComplete;
+            await Utils.sleep(100);
+        }
+        return false;
+    }
+
     reset() {
         this.run += 1;
         if (this.timer) clearTimeout(this.timer);
@@ -60,7 +71,7 @@ class ChatTextService {
                 if (run !== this.run) return;
                 sliceEnd = performance.now() + ChatTextService.sliceMs;
             }
-            const { adapter, key, gapBefore, markdown, stored } = items[i];
+            const { adapter, key, gapBefore, markdown, stored, size } = items[i];
             if (stored) continue;
             // Without the texts, only what belongs to a mark is of use.
             if (!keepTexts && !Records.findMark(chat, key)) continue;
@@ -68,10 +79,12 @@ class ChatTextService {
             const prev = i > 0 ? (gapBefore ? undefined : items[i - 1].key) : (complete ? null : undefined);
             // Formulas and diagrams can be drawn after the text is there.
             const drawn = items[i].mounted ? adapter.element.querySelectorAll('svg, .katex, pre').length : markdown?.length;
-            const state = [drawn, adapter.getText().length, Utils.hashString(adapter.getText()), ordinal, prev].join('|');
+            const state = [drawn, adapter.getText().length, Utils.hashString(adapter.getText()), ordinal, prev,
+                // A little higher or lower is not worth saving.
+                size ? Math.round(5 * Math.log(size.height)) : ''].join('|');
             if (this.sent.get(key) === state) continue;
             if (!items[i].mounted && markdown === null) continue;
-            batch.push(this.storage.describe(adapter, { ordinal, prev, ...(prev === null ? { start: true } : {}), ...(items[i].mounted ? {} : { text: markdown! }) }));
+            batch.push(this.storage.describe(adapter, { ordinal, prev, ...(prev === null ? { start: true } : {}), ...size, ...(items[i].mounted ? {} : { text: markdown! }) }));
             this.sent.set(key, state);
         }
         for (let at = 0; at < batch.length; at += ChatTextService.batchSize) {

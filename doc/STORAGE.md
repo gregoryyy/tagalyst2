@@ -94,12 +94,13 @@ A mark that was deleted on one computer comes back from the other, because the f
 
 ## Reading a site's chats one by one
 
-"Read my chats" in the library opens the chats of one site in a window of its own. The extension there saves each one as if the user had opened it; there is no second way of reading, and no call to a site's internal interfaces.
+"Index all … chats" in the library opens the chats of one site in a window of its own. The extension there saves each one as if the user had opened it; there is no second way of reading, and no call to a site's internal interfaces.
 
 - `ChatReader` (`src/worker/reader.ts`) keeps the state in `chrome.storage.session`: it is gone with the browser, and nothing starts by itself. `ReadingService` (`src/content/services/reading.ts`) does the page's part, and only in that tab.
 - First the page scrolls the site's list of chats (`listPath` in `src/sites/hosts.ts`) until nothing new comes. Each chat gets a record with its title, so it can be found by title before it was read.
 - Then each chat without `readAt` is opened, loaded to its start, and saved. After a pause of 12 to 20 seconds the page asks for the next one.
 - `readAt` in a chat's record is when all of it was last saved, from the first message to the last. Any visit sets it, and a site's export file does, too. A chat that was only read in part comes again in the next run.
+- Each message is saved with its height and the width of its column (`height`, `width`), unless it is collapsed. `ThreadIndex.heights()` turns them into heights at the present width, and judges messages without them by the length of their text, on the scale of the others. The overview bar takes its places from these, so they are right before the site has loaded the chat. In a simulated chat of 50 prompts with a picture in 12 answers, the marks were off by at most 0.5% of the bar on the second visit, and by up to 21% when judged by text length alone. How the site itself estimates heights while scrolling can't be changed from outside.
 - An alarm (permission `alarms`) gives up a page that says nothing for two minutes. After five failures in a row the run stops, and the window stays so that the user can see why.
 - A page nobody sees gets no animation frames. Our own drawing then uses a timer, but sites may load less; hence the window that should stay visible.
 
@@ -129,7 +130,7 @@ All messages with the same tag make a document (`document-view.ts`). Title and o
 
 ## The open chat
 
-A page may read the stored texts of its own chat (`chat.known`; the worker finds the chat by the tab's site and the id). `known-chat.ts` follows `prev` from the first loaded message to the start, so prompts have their numbers, and copies are whole, before the site has loaded that part. `start` marks a first message for which nothing older came although there was time to load it. Versions before 0.12 could take the first loaded message for the start, so a `prev: null` from them without `start` is not trusted.
+A page may read the stored texts of its own chat (`chat.known`; the worker finds the chat by the tab's site and the id). `known-chat.ts` follows `prev` from the first loaded message to the start, so prompts have their numbers, and copies are whole, before the site has loaded that part. `start` marks a first message for which nothing older came although there was time to load it. Versions before 0.8.4 could take the first loaded message for the start, so a `prev: null` from them without `start` is not trusted.
 
 ## Asking with excerpts
 

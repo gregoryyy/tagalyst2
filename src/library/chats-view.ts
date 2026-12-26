@@ -24,7 +24,7 @@ class ChatsView {
         { name: 'formulas', label: 'Formulas', value: ({ statistics }) => statistics.formulas },
         { name: 'drawings', label: 'Drawings', value: ({ statistics }) => statistics.drawings },
         {
-            name: 'saved', label: 'Saved', value: ({ doc }) => doc.chat.readAt || 0,
+            name: 'saved', label: 'Indexed', value: ({ doc }) => doc.chat.readAt || 0,
             show: ({ doc, statistics }) => (doc.chat.readAt ? new Date(doc.chat.readAt).toLocaleDateString() : statistics.messages ? 'in part' : 'no'),
         },
     ];
@@ -104,8 +104,8 @@ class ChatsView {
         const sum = (field: keyof ChatStatistics) => rows.reduce((total, { statistics }) => total + statistics[field], 0).toLocaleString();
         const whole = rows.filter(({ doc }) => doc.chat.readAt).length;
         this.summary.textContent = rows.length
-            ? `${rows.length.toLocaleString()} ${rows.length === 1 ? 'chat' : 'chats'}, ${whole.toLocaleString()} saved as a whole. ${sum('messages')} messages, ${sum('words')} words, ${sum('code')} pieces of code, ${sum('formulas')} formulas, ${sum('drawings')} drawings.`
-            : 'No chats yet. Open some with Tagalyst, or let it read them one by one.';
+            ? `${rows.length.toLocaleString()} ${rows.length === 1 ? 'chat' : 'chats'}, ${whole.toLocaleString()} in the index as a whole. ${sum('messages')} messages, ${sum('words')} words, ${sum('code')} pieces of code, ${sum('formulas')} formulas, ${sum('drawings')} drawings.`
+            : 'No chats yet.';
     }
 
     private row(row: ChatLine) {

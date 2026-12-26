@@ -73,6 +73,7 @@ class LibraryPage {
     private readonly readingView = new ReadingView({
         send: command => this.send(command),
         chats: () => this.chats,
+        docs: () => this.docs,
     });
 
     private readonly sources = new LibrarySources({
@@ -95,6 +96,7 @@ class LibraryPage {
             this.backToSearch();
             this.chatsView.show();
         });
+        this.byId('scope-more').addEventListener('click', () => this.byId('chats-start').click());
         this.byId('search-start').addEventListener('click', () => {
             this.backToSearch();
             this.query.focus();
@@ -140,6 +142,16 @@ class LibraryPage {
         this.query.focus();
     }
 
+    /** What the search goes through, and what it can't find. */
+    private showScope() {
+        const { whole, partly, titles } = this.readingView.count();
+        const chats = whole + partly;
+        const of = (n: number) => `${n.toLocaleString()} ${n === 1 ? 'chat' : 'chats'}`;
+        this.byId('scope-text').textContent = chats
+            ? `Searches ${of(chats)} with ${this.texts.length.toLocaleString()} messages in the index.${titles ? ` Of ${of(titles)} more it knows only the title.` : ''}`
+            : 'There are no chats in the index yet.';
+    }
+
     private backToSearch() {
         [this.documentView, this.askView, this.chatsView].forEach(view => view.close());
     }
@@ -181,6 +193,7 @@ class LibraryPage {
     private rebuild() {
         if (this.sources.isJoining) return;
         this.docs = LibraryDocs.build(this.chats, this.texts);
+        this.showScope();
         this.search(false);
         this.documentView.refresh();
         this.sources.contentChanged();
@@ -255,12 +268,12 @@ class LibraryPage {
         if (run !== this.run || this.editing) return; // a later search was faster
         this.byId('results').replaceChildren(...cards);
         const n = this.results.length;
-        const messages = this.texts.length;
         this.byId('count').textContent = terms.length ? `${n.toLocaleString()} ${n === 1 ? 'result' : 'results'}`
-            : `${n.toLocaleString()} marked. Type to search ${messages.toLocaleString()} saved messages.`;
+            : 'What you have marked';
+        this.byId('count').hidden = !n && !terms.length;
         this.byId('empty').hidden = n > 0;
         this.byId('empty').textContent = terms.length || Object.values(this.choice).some(values => values.length)
-            ? 'Nothing found. All words must be in a message or in what you added to it. Only chats that were opened with Tagalyst, read one by one or added from a file are here.'
+            ? 'Nothing found. All words must be in a message or in what you added to it. Only chats in the index can be found.'
             : 'Nothing marked yet. Star, tag or highlight something in a chat, and it shows up here.';
         this.byId('more').hidden = n <= this.shown;
         this.byId<HTMLButtonElement>('copy').disabled = !n;

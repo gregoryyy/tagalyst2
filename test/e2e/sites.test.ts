@@ -208,12 +208,12 @@ const until = async (read: () => Promise<unknown>, expected: unknown, ms = 10000
             const failed: string[] = [];
             library.on('pageerror', (err: Error) => failed.push(String(err)));
             await library.goto(`chrome-extension://${run.id}/options/library.html`);
+            await library.click('#scope-more');
             const status = () => library.$eval('#read-status', (el: Element) => el.textContent);
             const start = async () => {
                 await library.bringToFront();
-                await library.select('#read-site', 'claude');
                 const opened = new Promise<any>(resolve => run.browser.once('targetcreated', resolve));
-                await library.click('#read');
+                await library.click('#index-sites tr[data-site="claude"] button');
                 const page = await (await opened).page();
                 const simulated = simulator.page('claude');
                 // Later addresses have no options: short chats for all.
@@ -227,22 +227,21 @@ const until = async (read: () => Promise<unknown>, expected: unknown, ms = 10000
 
             await start();
             // Two in the list from the start and 25 that come with scrolling.
-            await until(async () => /^2 chats read\. 25 to go\. Now: \S+ title$/.test(await status()), true, 60000);
-            await library.click('#read');
-            await until(async () => /^Stopped\. \d+ chats read\./.test(await status()), true);
+            await until(async () => /^Claude: 2 chats indexed\. 25 to go\. Now: \S+ title$/.test(await status()), true, 60000);
+            await library.click('#index-sites tr[data-site="claude"] button');
+            await until(async () => /^Stopped\. \d+ chats indexed\./.test(await status()), true);
             const all = await chats();
             expect(all).toHaveLength(27);
             expect(all.every((chat: any) => chat.title && chat.url)).toBe(true);
             const read = all.filter((chat: any) => chat.readAt).length;
             expect(read).toBeGreaterThanOrEqual(2);
 
-            await library.click('#chats-start');
-            await until(async () => /^27 chats, \d saved as a whole\./.test(await library.$eval('#chats-summary', (el: Element) => el.textContent)), true);
+            await until(async () => /^27 chats, \d in the index as a whole\./.test(await library.$eval('#chats-summary', (el: Element) => el.textContent)), true);
             expect(await library.$$eval('#chats-body tr', (els: Element[]) => els.length)).toBe(27);
             if (process.env.SHOTS) await library.screenshot({ path: `${process.env.SHOTS}/chats.png` });
 
             await start();
-            await until(async () => new RegExp(`^1 chat read\\. ${26 - read} to go`).test(await status()), true, 60000);
+            await until(async () => new RegExp(`^Claude: 1 chat indexed\\. ${26 - read} to go`).test(await status()), true, 60000);
             const pages = await run.browser.pages();
             await pages.find((p: any) => p.url().startsWith('https://claude.ai')).close();
             await until(async () => /^Its window was closed\./.test(await status()), true);

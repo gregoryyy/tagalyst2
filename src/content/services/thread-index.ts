@@ -19,9 +19,13 @@ type IndexedMessage = {
     markdown: string | null;
     /** Which message of the chat it is, from 1, where the site says so. */
     place?: number;
+    /** Size when it was last in the page, now or on an earlier visit. */
+    size?: MessageSize;
     /** Comes from the library and has not been in the page yet. */
     stored?: boolean;
 };
+
+type MessageSize = { height: number; width: number };
 
 type MountedMessage = { adapter: MessageAdapter; value: MessageValue; place?: MessagePlace | null };
 
@@ -124,6 +128,7 @@ class ThreadIndex {
                 gapBefore: i === 0 && !!old?.gapBefore,
                 markdown: old?.markdown ?? null,
                 place: place?.at ?? old?.place,
+                size: ThreadIndex.measure(adapter.element) || old?.size,
             };
         });
         const keys = new Set(mounted.map(item => item.key));
@@ -170,6 +175,34 @@ class ThreadIndex {
             if (item.role === 'user' || pair < 0) pair += 1;
             item.pairIndex = pair;
         });
+    }
+
+    /** Null for what is not laid out, or not as the site shows it. */
+    private static measure(el: HTMLElement): MessageSize | null {
+        if (el.classList.contains('ext-collapsed') || el.closest('.ext-collapsed') || el.querySelector('.ext-collapsed')) return null;
+        const { height, width } = el.getBoundingClientRect();
+        return height > 0 && width > 0 ? { height: Math.round(height), width: Math.round(width) } : null;
+    }
+
+    /**
+     * How high each message is at the present width, whether it is in the page or not. Text that was
+     * seen in a wider column gets higher in a narrow one. What was never seen is judged by its length.
+     */
+    heights(): number[] {
+        const byLength = (item: IndexedMessage) => 110 + 0.4 * item.adapter.getText().length;
+        const now = new Map<string, number>();
+        this.items.forEach(({ role, mounted, size }) => { if (mounted && size) now.set(role, size.width); });
+        const seen = this.items.map(({ role, size }) => {
+            if (!size) return null;
+            // Prompts are as wide as their text, so only the columns of answers tell the width.
+            const width = role === 'user' ? size.width : now.get(role) || size.width;
+            return size.height * Math.min(3, Math.max(1 / 3, size.width / width));
+        });
+        let known = 0;
+        let judged = 0;
+        seen.forEach((height, i) => { if (height !== null) { known += height; judged += byLength(this.items[i]); } });
+        const scale = judged ? known / judged : 1;
+        return seen.map((height, i) => height ?? byLength(this.items[i]) * scale);
     }
 
     /** The messages before which others may be missing. */

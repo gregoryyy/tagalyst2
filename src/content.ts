@@ -47,7 +47,7 @@ let threadRenderServiceRef: ThreadRenderService | null = null;
 const requestRender = () => { threadRenderServiceRef?.requestRender(); };
 
 const topPanelController = new TopPanelController(focusService, configService, focusController, requestRender);
-const overviewRulerController = new OverviewRulerController(threadIndex);
+const overviewRulerController = new OverviewRulerController(threadIndex, () => chatTextService.whenWhole());
 focusController.attachSelectionSync(() => {
     topPanelController.syncSelectionUI();
     topPanelController.updateSearchResultCount();

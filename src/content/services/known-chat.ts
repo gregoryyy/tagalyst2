@@ -59,6 +59,7 @@ class KnownChatService {
         return {
             key: text.key, role: text.role, adapter, mounted: false, stored: true,
             value: this.storage.valueOf(chat, adapter), pairIndex: 0, offset: null, gapBefore: false, markdown: text.text,
+            ...(text.height! > 0 && text.width! > 0 ? { size: { height: text.height!, width: text.width! } } : {}),
         };
     }
 } // KnownChatService

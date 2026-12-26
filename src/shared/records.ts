@@ -63,6 +63,9 @@ type MessageFacts = {
     start?: boolean;
     /** Markdown, so that later strategies can use paragraphs, lists and code. */
     text: string;
+    /** Its size on the page when it was last seen there, in px. */
+    height?: number;
+    width?: number;
 };
 
 /** A chat as the site's list shows it. */

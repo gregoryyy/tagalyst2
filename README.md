@@ -15,7 +15,7 @@ Everything is stored on your computer. Tagalyst has no server and no account, an
 | Tools on the page | yes | yes | yes |
 | Library, search, documents | yes | yes | yes |
 | Ask AI | yes | yes | yes |
-| Read my chats | yes | yes | yes |
+| Index all chats | yes | yes | yes |
 | Import of the site's export file | yes | not yet | not yet |
 
 To switch on Claude or Gemini, open a chat there, click the extension's icon and choose “Use Tagalyst on …”. Chrome asks for access to that site. Then reload the page. Options lists the sites and switches them off again.
@@ -69,14 +69,14 @@ Click the extension's icon, then “Open library”. It has the chats of all sit
 
 - **Search** goes through the text, titles, tags, notes and highlights of all saved chats, with filters, and leads to the message in its chat. All words must be in a message. Formulas, Mermaid diagrams, tables and SVG are drawn.
 - **Ask AI** opens a new chat at ChatGPT, Claude or Gemini in your own account, with your question, excerpts that have words of it, and the list of your chats (title, month, start of the first prompt), so that the AI can also find those that use other words. The excerpts can come from chats of all sites, whichever one you ask. You check it and press send; nothing is sent before that.
-- **Chats** lists all chats with their statistics: prompts, words, pieces of code, formulas, drawings, and whether the whole chat is saved.
+- **Index** shows for each site which chats Tagalyst knows and can search, and lists all chats with their statistics: prompts, words, pieces of code, formulas, drawings.
 - **Documents** puts all messages with the same tag together, in the order you choose, to copy, save as Markdown or print.
 
 ### Getting chats into the library
 
 - **By opening them.** Every chat you open with Tagalyst is saved, as far as the page has loaded it.
-- **Read my chats** opens the chats of one site one after the other in a window of its own, with 12 to 20 seconds between them. It finds them in the site's own list; ChatGPT may not list all chats of your projects there. Click “Stop reading” or close the window to stop; the next time it goes on from there. It never starts by itself. The terms of a site may not allow automated reading, so check them first.
-- **Add ChatGPT history…** reads the export file from ChatGPT (Settings → Data controls → Export data). For ChatGPT this is faster than reading, and complete.
+- **Index all … chats** opens the chats of one site one after the other in a window of its own, with 12 to 20 seconds between them, and saves their text and layout. The overview bar then has every message in its place as soon as you open a chat. It finds them in the site's own list; ChatGPT may not list all chats of your projects there. Click “Stop” or close the window to stop; the next time it goes on from there. It never starts by itself. The terms of a site may not allow automated reading, so check them first.
+- **Add ChatGPT history…** reads the export file from ChatGPT (Settings → Data controls → Export data). For ChatGPT this is faster than indexing, and complete; it does not contain the layout.
 
 **Keep a copy in a folder…** writes every chat as Markdown and JSON to a folder on your disk while the library is open.
 
@@ -92,7 +92,7 @@ Click the extension's icon, then “Open library”. It has the chats of all sit
 | Access to `claude.ai` and `gemini.google.com` | the same there, only after you allow it |
 | `storage`, `unlimitedStorage` | marks and texts |
 | `scripting`, `activeTab` | starting on the optional sites; reports of the tab where you click the icon |
-| `alarms` | going on with “Read my chats” when a page does not answer |
+| `alarms` | going on with indexing when a page does not answer |
 
 ## Development
 

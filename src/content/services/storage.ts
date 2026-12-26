@@ -134,7 +134,7 @@ class StorageService {
         return grown.length === 1 ? grown[0].i : -1;
     }
 
-    describe(adapter: MessageAdapter, place: { ordinal?: number; prev?: string | null; start?: boolean; text?: string } = {}): MessageFacts {
+    describe(adapter: MessageAdapter, place: { ordinal?: number; prev?: string | null; start?: boolean; text?: string; height?: number; width?: number } = {}): MessageFacts {
         const plain = adapter.getText();
         return {
             key: adapter.key,

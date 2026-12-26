@@ -705,6 +705,9 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
             await until(() => library.$eval('#folder', (el: Element) => el.textContent), 'Join with “My chats”');
             await sleep(2000);
             expect(JSON.parse((await files())['chats/chatgpt/alpha.json']).texts).toHaveLength(ALPHA.length);
+            // Says so on the search page, and leads there.
+            await until(() => library.$eval('#folder-paused', (el: HTMLElement) => !el.hidden && el.querySelector('span')!.textContent), 'The copy in the folder “My chats” is paused.');
+            await library.click('#folder-paused button');
             await library.click('#folder');
             await until(async () => [await chat('alpha'), await texts()], kept);
             await until(async () => /^Read 1 chats from the folder|up to date/.test(await status()), true);
@@ -1253,13 +1256,28 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
             await until(() => text('#ext-notice'), 'The chat has 50 prompts. Their numbers are kept for the next visit.', 20000);
             const labels = (await ruler()).labels;
             expect(labels.length).toBeGreaterThan(20);
-            await until(async () => (await texts()).filter(t => t.chat === 'chat:chatgpt:sim').length, 100, 6000);
+            // What the notice says is true: the tab could be closed right now.
+            const kept: any[] = (await texts()).filter(t => t.chat === 'chat:chatgpt:sim');
+            expect(kept.length).toBe(100);
+            expect(kept.filter(t => t.start).length).toBe(1);
+            // Where each prompt really is, now that the site has shown them all.
+            const real: number[] = await page.evaluate(`(() => {
+                const heights = Array.from({ length: 50 }, (_, i) => panes.get('sim').measured.get(i));
+                const all = heights.reduce((a, b) => a + b);
+                let sum = 0;
+                return heights.map(h => (sum += h) - h).map(at => at / all);
+            })()`);
+            expect(real.every(at => at >= 0)).toBe(true);
             await page.close();
 
             await simulate('sim', 'n=50&batch=10');
             await until(() => text('.ext-thread-meta-length'), '50 prompts');
             const before = await ruler();
             expect(before.labels.length).toBeGreaterThan(20);
+            // The library knows the layout, before the site has loaded more than the end.
+            const off = before.labels.map(({ y, n }: { y: number; n: number }) => Math.abs(y / (before.bottom - before.top) - real[n - 1]));
+            if (process.env.SHOTS) console.info('overview off by', Math.max(...off));
+            expect(Math.max(...off)).toBeLessThan(0.02);
             expect(before.view.top + before.view.height).toBeGreaterThan((before.bottom - before.top) * 0.95);
             // Older parts arrive and heights are corrected.
             for (let i = 0; i < 12; i++) {

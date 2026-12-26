@@ -17,6 +17,8 @@ class OverviewRulerController {
     private static readonly MIN_GLYPH_GAP = 8;
     private static readonly MIN_VIEWPORT = 14;
     private static readonly SNAP = 6;
+    /** What sites leave free between two messages, roughly, in px. */
+    private static readonly MESSAGE_GAP = 40;
 
     private root: HTMLElement | null = null;
     private viewportEl: HTMLElement | null = null;
@@ -39,7 +41,8 @@ class OverviewRulerController {
     /** How far a place may be off before all are set anew. */
     private static readonly TOLERANCE = 0.15;
 
-    constructor(private readonly index: ThreadIndex) { }
+    /** `whenKept`: resolves when all that was loaded is saved; false if it isn't. */
+    constructor(private readonly index: ThreadIndex, private readonly whenKept: () => Promise<boolean> = async () => false) { }
 
     private readonly requestLayout = () => {
         if (this.layoutFrame !== null) return;
@@ -148,8 +151,14 @@ class OverviewRulerController {
         const say = (count: number) => Utils.notify(`Loading the whole chat… ${count} messages. Scroll or press a key to stop.`);
         say(this.index.items.length);
         await jumpService.loadAll(this.container, say);
-        Utils.notify(this.index.complete ? `The chat has ${this.index.promptCount} prompts. Their numbers are kept for the next visit.`
-            : 'Stopped before the start of the chat, so the prompts have no numbers yet.');
+        if (!this.index.complete) {
+            Utils.notify('Stopped before the start of the chat, so the prompts have no numbers yet.');
+            return;
+        }
+        const all = `The chat has ${this.index.promptCount} prompts.`;
+        Utils.notify(all);
+        // Say so only when it is true: a tab closed before that would lose the numbers.
+        if (await this.whenKept()) Utils.notify(`${all} Their numbers are kept for the next visit.`);
     }
 
     private attach(container: HTMLElement) {
@@ -256,8 +265,8 @@ class OverviewRulerController {
     }
 
     /**
-     * If all messages are known, by the length of their texts, which does not depend on what is
-     * in the page. Otherwise by the site's idea of the height.
+     * If all messages are known, by their heights, which the library keeps from earlier visits and
+     * which do not depend on what is in the page. Otherwise by the site's idea of the height.
      */
     private idealPlaces(height: number, origin: number): number[] {
         const { items, complete } = this.index;
@@ -265,7 +274,7 @@ class OverviewRulerController {
             let last = 0;
             return items.map(({ offset }) => (last = offset === null ? last : Math.max(last, Math.min(1, (offset + origin) / height))));
         }
-        const weights = items.map(({ adapter }) => 150 + 0.4 * adapter.getText().length);
+        const weights = this.index.heights().map(height => height + OverviewRulerController.MESSAGE_GAP);
         const all = weights.reduce((sum, weight) => sum + weight, 0);
         let sum = 0;
         return weights.map(weight => { sum += weight; return (sum - weight / 2) / all; });

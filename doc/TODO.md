@@ -7,7 +7,7 @@ Bugs / Cleanup
 - Try “Ask AI” on the live sites: whether the message fields take the text, and how long it may be. The pages where Claude and Gemini start a new chat have not been seen yet.
 - Try Claude and Gemini on the live sites: toolbars while an answer is written, loading a whole long chat, collapsing, switching between chats.
 - Save a page of Gemini again with 0.8.6 or later, which keeps the layout.
-- Try “Read my chats” on the live sites: whether the lists load to the end (Claude's page `/chats` has not been seen yet), whether chats load in a window that is not in front, and whether 12 to 20 seconds between chats are enough.
+- Try “Index all … chats” on the live sites: whether the lists load to the end (Claude's page `/chats` has not been seen yet), whether chats load in a window that is not in front, and whether 12 to 20 seconds between chats are enough.
 - Try the history import with a real export file from ChatGPT.
 - Check on the live site whether the source of a Mermaid diagram is in the page while the drawing is shown; if not, copies contain the drawing.
 
@@ -31,7 +31,7 @@ Status / Backlog
 
 Done / Current
 - Questions to ChatGPT, Claude and Gemini with excerpts from the library.
-- Reading a site's chats one by one, and statistics of all chats.
+- Indexing a site's chats one by one, with their layout, and statistics of all chats.
 - Search and export across chats, documents from messages with one tag (#7, #9), history import, copy in a folder, dark theme, whole-chat export.
 - TS refactor and module split landed; services/controllers/page layer are separate; the page kind gates UI to conversation pages only.
 - ChatGPT, Claude and Gemini behind one page layer; the last two are switched on by the user.

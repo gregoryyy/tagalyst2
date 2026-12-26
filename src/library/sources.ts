@@ -29,6 +29,7 @@ class LibrarySources {
             await this.show();
             return 'The folder stays as it is. Nothing more is written to it.';
         }));
+        this.byId('folder-paused').querySelector('button')!.addEventListener('click', () => this.byId('chats-start').click());
         await this.folder.load();
         await this.show();
         this.contentChanged();
@@ -143,6 +144,10 @@ class LibrarySources {
             ready: 'Update the folder now',
         }[state];
         this.byId('forget-folder').hidden = state === 'none';
+        // Also where the search is: a backup that has stopped must not go unnoticed.
+        const paused = this.byId('folder-paused');
+        paused.hidden = state !== 'ask' && state !== 'foreign';
+        paused.querySelector('span')!.textContent = `The copy in the folder “${name}” is paused.`;
         this.say('folder-status', {
             none: '',
             ask: 'The browser wants to know again whether Tagalyst may use the folder. Until then nothing is copied.',

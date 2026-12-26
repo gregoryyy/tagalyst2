@@ -13,7 +13,7 @@
         <nav aria-label="Views">
             <button id="search-start" type="button" aria-current="page" title="Find words in your saved chats">Search</button>
             <button id="ask-start" type="button" title="Put a question to ChatGPT, Claude or Gemini, with excerpts from your chats">Ask AI</button>
-            <button id="chats-start" type="button" title="All chats, with statistics">Chats</button>
+            <button id="chats-start" type="button" title="Which chats can be searched, and how to add more">Index</button>
             <button id="documents" type="button" title="Put the messages with one label together">Documents</button>
         </nav>
         <button id="settings" type="button">Settings</button>
@@ -21,18 +21,6 @@
     <div class="columns">
         <aside>
             <div id="facets" role="group" aria-label="Filters"></div>
-            <section id="sources" aria-label="Sources">
-                <h2>Add and keep</h2>
-                <div class="read"><select id="read-site" aria-label="Site whose chats to read"></select>
-                <button id="read" type="button" title="Opens your chats one after the other in a window of its own and saves them">Read my chats</button></div>
-                <p id="read-status" role="status">Opens them one by one in a window of its own, slowly. Leave a part of that window visible.</p>
-                <button id="add-history" type="button" title="The ZIP file from ChatGPT: Settings, Data controls, Export data">Add ChatGPT history…</button>
-                <p id="history-status" role="status"></p>
-                <button id="folder" type="button">Keep a copy in a folder…</button>
-                <button id="forget-folder" type="button" hidden>Stop copying</button>
-                <p id="folder-status" role="status"></p>
-                <input type="file" id="history-file" accept=".zip,.json" multiple hidden>
-            </section>
         </aside>
         <main>
             <p id="status" role="alert"></p>
@@ -60,7 +48,23 @@
                 <p id="ask-count"></p>
                 <div id="ask-sources"></div>
             </section>
-            <section id="chats" aria-label="Chats" hidden>
+            <section id="chats" aria-label="Index" hidden>
+                <h2>What Tagalyst knows</h2>
+                <p>The index holds the text and the layout of your chats, on this computer only. Search and Ask AI know what is in it and nothing else. A chat gets in when you open it, or all at once here:</p>
+                <table id="index-sites">
+                    <thead><tr><th>Site</th><th>In the index</th><th>In part</th><th>Only the title</th><th></th></tr></thead>
+                    <tbody></tbody>
+                </table>
+                <p id="read-status" role="status">Indexing finds all chats the site lists and opens them one after the other in a window of its own, with a pause between them. Leave a part of that window visible.</p>
+                <section id="sources" aria-label="Files">
+                    <button id="add-history" type="button" title="The ZIP file from ChatGPT: Settings, Data controls, Export data">Add ChatGPT history…</button>
+                    <button id="folder" type="button">Keep a copy in a folder…</button>
+                    <button id="forget-folder" type="button" hidden>Stop copying</button>
+                    <p id="history-status" role="status"></p>
+                    <p id="folder-status" role="status"></p>
+                    <input type="file" id="history-file" accept=".zip,.json" multiple hidden>
+                </section>
+                <h2>All chats</h2>
                 <p id="chats-summary" role="status">Counting…</p>
                 <div class="chats-table"><table>
                     <thead><tr id="chats-head"></tr></thead>
@@ -70,13 +74,15 @@
             </section>
             <div id="found">
                 <div class="search-bar">
-                    <input type="search" id="query" placeholder="Words in your saved chats" aria-label="Search all chats" autocomplete="off">
+                    <input type="search" id="query" placeholder="Search the text of your chats" aria-label="Search all chats" autocomplete="off">
                     <select id="sort" aria-label="Order">
                         <option value="relevance">Best match</option>
                         <option value="newest">Newest</option>
                     </select>
                     <button id="copy" type="button" title="Copy all results with their full text">Copy as Markdown</button>
                 </div>
+                <p id="scope"><span id="scope-text"></span> <button id="scope-more" type="button">Add more chats</button></p>
+                <p id="folder-paused" hidden><span></span> <button type="button">Go to it</button></p>
                 <p id="count" role="status">Loading…</p>
                 <p id="empty" hidden></p>
                 <div id="results"></div>

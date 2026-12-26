@@ -35,7 +35,7 @@ class ReadingService {
     }
 
     private async read({ chatId, pauseMs }: { chatId: string; pauseMs: number }) {
-        Utils.notify('Tagalyst is reading your chats one by one in this window. Close it to stop.');
+        Utils.notify('Tagalyst is indexing your chats one by one in this window. Close it to stop.');
         const opened = await this.until(() => this.page.mountedChat() === chatId && this.index.items.length > 0, ReadingService.openMs);
         if (opened) {
             await this.page.loadAll(() => { this.storage.readingAlive().catch(() => undefined); });

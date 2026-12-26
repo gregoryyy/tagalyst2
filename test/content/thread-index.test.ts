@@ -15,6 +15,43 @@ describe('ThreadIndex', () => {
     let index: any;
     beforeEach(() => { index = new ThreadIndex(); });
 
+    describe('heights', () => {
+        const sized = (key: string, height: number, width: number) => {
+            const message = part(key)[0];
+            message.adapter.element.getBoundingClientRect = () => ({ height, width, top: 0, bottom: height } as DOMRect);
+            return message;
+        };
+        const saved = (key: string, size?: object) => ({
+            key, role: key[0] === 'u' ? 'user' : 'assistant', adapter: adapter(key), mounted: false, stored: true,
+            value: {}, pairIndex: 0, offset: null, gapBefore: false, markdown: key, size,
+        });
+
+        it('come from earlier visits, fitted to the present width', () => {
+            index.merge([sized('u3', 50, 200), sized('a3', 600, 400)], false, true);
+            index.connect('u3', [saved('u1', { height: 40, width: 100 }), saved('a1', { height: 300, width: 800 })], true);
+            // Half as wide: twice as high. A prompt is as wide as its text.
+            expect(index.heights()).toEqual([40, 600, 50, 600]);
+        });
+
+        it('are judged by the text where they are not known, on the scale of the others', () => {
+            index.merge([sized('u3', 228, 200), sized('a3', 228, 400)], false, true);
+            index.connect('u3', [saved('u1'), saved('a1')], true);
+            const [first] = index.heights();
+            expect(first).toBeCloseTo(228);
+        });
+
+        it('stay when a message is collapsed or unloaded', () => {
+            const long = sized('a1', 900, 400);
+            index.merge([sized('u1', 50, 200), long], true, true);
+            long.adapter.element.classList.add('ext-collapsed');
+            long.adapter.element.getBoundingClientRect = () => ({ height: 100, width: 400 } as DOMRect);
+            index.merge([sized('u1', 50, 200), long], true, true);
+            expect(index.heights()).toEqual([50, 900]);
+            index.merge(part('a1', 'u2'), false, true);
+            expect(index.heights().slice(0, 2)).toEqual([50, 900]);
+        });
+    });
+
     it('mirrors a fully loaded thread', () => {
         index.merge(part('u1', 'a1', 'a1b', 'u2'), true, true);
         expect(index.items.map((item: any) => item.pairIndex)).toEqual([0, 0, 0, 1]);
