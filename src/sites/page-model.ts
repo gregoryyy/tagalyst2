@@ -39,7 +39,13 @@ type SiteDefinition = SiteInfo & {
     titleSeparator?: string;
     /** Scrollers that only keep the messages near the viewport. */
     unloadingScroller: string;
+    /** Id of the chat a message is in, if the page says so. */
+    chatOf?(message: Element): string | null;
+    /** Whether messages below are not loaded; null if the page doesn't say. */
+    moreBelow?(scroller: Element): boolean | null;
     pageHeader: string;
+    /** The chat's title in a page header that has no room inside for ours. */
+    headerTitle?: string;
     /** Buttons at the top right that our panels must not cover. */
     headerActions: string;
     composer: string;
@@ -61,6 +67,8 @@ const siteDefinitions: SiteDefinition[] = [];
 class PageModel {
     /** Kept while it finds something, so that the choice doesn't flip while a page changes. */
     private active: MessagesVariant | null = null;
+    /** Chats that were open in this tab. */
+    private readonly opened = new Set<string>();
     private static readonly loadLimitMs = 10000;
 
     constructor(readonly site: SiteDefinition) { }
@@ -97,7 +105,21 @@ class PageModel {
 
     /** The part of the page with the messages, without lists and menus around it. */
     contentRoot(): HTMLElement {
-        return document.querySelector<HTMLElement>('main') || document.body;
+        return PageModel.shown('main') || document.body;
+    }
+
+    /** Whether it is laid out. A site can keep other chats in the page, hidden, and before the open one. */
+    static isShown(el: Element): boolean {
+        const check = (el as any).checkVisibility;
+        if (check) return check.call(el) || getComputedStyle(el).display === 'contents';
+        for (let at: Element | null = el; at; at = at.parentElement) if (getComputedStyle(at).display === 'none') return false;
+        return true;
+    }
+
+    /** The first match that is laid out, or else the first. */
+    private static shown(selector: string, accept: (el: HTMLElement) => boolean = () => true): HTMLElement | null {
+        const all = Array.from(document.querySelectorAll<HTMLElement>(selector)).filter(accept);
+        return all.find(el => PageModel.isShown(el)) || all[0] || null;
     }
 
     // Messages
@@ -109,8 +131,8 @@ class PageModel {
 
     /** Messages in document order, without those of a previous chat that the site keeps hidden. */
     findMessages(root: ParentNode): HTMLElement[] {
-        const find = (variant: MessagesVariant) => Array.from(root.querySelectorAll<HTMLElement>(variant.select)).filter(el =>
-            (el as any).checkVisibility?.() !== false || getComputedStyle(el).display === 'contents');
+        const find = (variant: MessagesVariant) => Array.from(root.querySelectorAll<HTMLElement>(variant.select))
+            .filter(el => PageModel.isShown(el) && !this.isOfPreviousChat(el));
         const current = this.active ? find(this.active) : [];
         if (current.length) return current;
         for (const variant of this.site.messages) {
@@ -120,6 +142,22 @@ class PageModel {
             return found;
         }
         return [];
+    }
+
+    /**
+     * The address changes before the messages do. Only chats that were open before count as others:
+     * a new chat may get its id in the address and in the page at different times.
+     */
+    private isOfPreviousChat(el: Element) {
+        const current = this.chatId();
+        if (current) this.opened.add(current);
+        const owner = this.site.chatOf?.(el);
+        return !!owner && !!current && owner !== current && this.opened.has(owner);
+    }
+
+    /** Whether the site says that it has more messages below what is loaded; null if it doesn't say. */
+    hasMoreBelow(scroller: Element): boolean | null {
+        return this.site.moreBelow?.(scroller) ?? null;
     }
 
     /** Whether what a variant found can be the messages of a chat. Better none than wrong ones. */
@@ -217,12 +255,25 @@ class PageModel {
 
     /** What the messages are painted on. */
     chatArea(): HTMLElement | null {
-        return document.querySelector<HTMLElement>('main');
+        return PageModel.shown('main');
     }
 
     pageHeader(): HTMLElement | null {
-        return Array.from(document.querySelectorAll<HTMLElement>(this.site.pageHeader))
-            .find(el => !this.closestMessage(el)) || null;
+        return PageModel.shown(this.site.pageHeader, el => !this.closestMessage(el));
+    }
+
+    /** Free room in the page header beside the site's own title, for a bar that floats there. */
+    headerRoom(): { left: number; right: number; middle: number } | null {
+        const title = this.site.headerTitle ? PageModel.shown(this.site.headerTitle) : null;
+        const header = title?.closest('header');
+        if (!title || !header || !PageModel.isShown(title)) return null;
+        const box = header.getBoundingClientRect();
+        const actions = PageModel.shown(this.site.headerActions, el => header.contains(el));
+        return {
+            left: title.getBoundingClientRect().right + 12,
+            right: (actions?.getBoundingClientRect().left ?? box.right) - 12,
+            middle: box.top + box.height / 2,
+        };
     }
 
     hasHeaderActions() {
@@ -230,7 +281,7 @@ class PageModel {
     }
 
     composer(): HTMLElement | null {
-        const input = document.querySelector<HTMLElement>(this.site.composer);
+        const input = PageModel.shown(this.site.composer);
         return input?.closest('form') || input;
     }
 

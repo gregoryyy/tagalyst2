@@ -1,6 +1,6 @@
 {
   "name": "tagalyst2",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "private": true,
   "scripts": {
     "clean": "rm -rf .tsbuild content/content.js content/content content/sites content/shared content/types options/*.js options/shared options/sites options/worker options/library options/vendor options/types",

@@ -17,6 +17,8 @@ class ThreadMetadataController {
     private projectEl: HTMLElement | null = null;
     private starButton: HTMLButtonElement | null = null;
     private currentThreadId: string | null = null;
+    /** Of the place in the page header. */
+    private static readonly MIN_WIDTH = 320;
     private isEditingName = false;
     /** Whether the prompt count covers the whole thread. */
     private complete = true;
@@ -125,11 +127,18 @@ class ThreadMetadataController {
             shadowHostService.append(header);
         }
         const rect = container.getBoundingClientRect();
-        const top = `${Math.max(rect.top, 0) + 8}px`;
-        const left = `${rect.left + 40}px`;
+        const room = sitePage.headerRoom();
+        const beside = !!room && room.right - room.left >= ThreadMetadataController.MIN_WIDTH;
+        header.classList.toggle('ext-thread-meta--beside', beside);
+        const below = room ? 2 * room.middle : Math.max(rect.top, 0);
+        const top = `${Math.round(beside ? room.middle - header.offsetHeight / 2 : below + 8)}px`;
+        const left = `${Math.round(beside ? room.left : rect.left + 40)}px`;
         if (header.style.top !== top) header.style.top = top;
         if (header.style.left !== left) header.style.left = left;
-        this.keepClearOfPanels();
+        if (beside) {
+            const maxWidth = `${Math.round(room.right - room.left)}px`;
+            if (header.style.getPropertyValue('--ext-header-room') !== maxWidth) header.style.setProperty('--ext-header-room', maxWidth);
+        } else this.keepClearOfPanels();
     }
 
     /** The search and tag panels float over the right end of the page header. */

@@ -969,6 +969,33 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
         expect(errors).toEqual([]);
     });
 
+    it('saves a page of a site it does not know, after a click on the icon', async () => {
+        page = await browser.newPage();
+        await page.setRequestInterception(true);
+        page.on('request', (req: any) => req.respond({
+            status: 200, contentType: 'text/html',
+            headers: { 'content-security-policy': "default-src 'none'; require-trusted-types-for 'script'; trusted-types none" },
+            body: '<title>Zanzibar - Claude</title><main><div data-testid="user-message">Zanzibar</div></main>',
+        }));
+        await page.goto('https://claude.ai/chat/1');
+        await page.bringToFront();
+        const opened = browser.waitForTarget((target: any) => target.url().endsWith('/options/popup.html'), { timeout: 8000 });
+        await page.triggerExtensionAction((await browser.extensions()).get(extensionId));
+        const popup = await (await opened).asPage();
+        await until(() => popup.$eval('#report', (el: HTMLElement) => el.hidden), false);
+        await popup.evaluate(() => {
+            URL.createObjectURL = (blob: Blob) => { (globalThis as any).saved = blob; return '#'; };
+        });
+        for (let i = 0; i < 2; i++) {
+            await popup.evaluate(() => { document.getElementById('done')!.textContent = ''; document.getElementById('save-page')!.click(); });
+            await until(() => popup.$eval('#done', (el: Element) => el.textContent), 'Saved. Nothing was sent.');
+        }
+        const saved: string = await popup.evaluate(() => (globalThis as any).saved.text());
+        expect(saved).toContain('<title>Xxxxxxxx - Claude</title>');
+        expect(saved).toContain('<div data-testid="user-message">Xxxxxxxx</div>');
+        expect(saved).toContain('charset="utf-8"');
+    });
+
     it('the console script copies the structure of a page the extension does not know, also under Trusted Types', async () => {
         // eslint-disable-next-line @typescript-eslint/no-var-requires
         require('child_process').execFileSync('node', [path.join(ROOT, 'scripts/capture-script.js')]);
@@ -1000,7 +1027,8 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
         const uuid = (n: number, role: string) => `00000000-0000-4000-8000-${role === 'user' ? '1' : '2'}${String(n).padStart(11, '0')}`;
         const scrollTo = (ratio: number) => page.evaluate((r: number) => {
             const el = document.querySelector('[data-app-action-timeline-scroll]')!;
-            el.scrollTop = -(1 - r) * (el.scrollHeight - el.clientHeight);
+            const range = el.scrollHeight - el.clientHeight;
+            el.scrollTop = getComputedStyle(el).flexDirection === 'column-reverse' ? -(1 - r) * range : r * range;
         }, ratio);
         const units = () => page.evaluate(() => {
             const all = Array.from(document.querySelectorAll('[data-chatgpt-search-unit-key]'));
@@ -1213,6 +1241,7 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
             await simulator.serve(page, simulator.page('chatgpt'));
             await page.goto(`https://chatgpt.com/c/${id}?${options}`);
             await until(allHaveToolbars, true);
+            await sleep(500);
         };
 
         it('simulator: numbers the overview after one loading, keeps them, and never moves the marks', async () => {
@@ -1271,6 +1300,44 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
             await click('#ext-collapse-unstarred');
             await until(() => text('#ext-notice'), 'No message is marked. Star some, choose a tag or search first.');
             expect(errors).toEqual([]);
+        });
+
+        it('simulator: never mixes the chats that the page keeps', async () => {
+            await options.evaluate(() => (globalThis as any).chrome.runtime.sendMessage({ type: 'texts.clear' }));
+            await simulate('one', 'n=8&lag=900');
+            const prompts = async (id: string): Promise<string[]> => (await texts())
+                .filter(t => t.chat === `chat:chatgpt:${id}` && t.role === 'user').map(t => t.text.match(/in (\w+) about/)[1]);
+            await until(async () => (await prompts('one')).length > 0, true, 8000);
+            await page.click('nav a[href="/c/other"]');
+            await until(() => page.evaluate(() => document.querySelectorAll('main').length), 2);
+            await until(async () => (await prompts('other')).length > 0, true, 8000);
+            // Back: the first pane is shown again, the other one hidden.
+            await page.click('nav a[href="/c/one"]');
+            await sleep(4000);
+            expect(await page.evaluate(`${FIND}('.ext-thread-meta-name').textContent`)).toBe('one title');
+            await scrollTo(0);
+            await sleep(4000);
+            expect(new Set(await prompts('one'))).toEqual(new Set(['one']));
+            expect(new Set(await prompts('other'))).toEqual(new Set(['other']));
+            expect(errors).toEqual([]);
+        }, 60000);
+
+        it('simulator: the title bar floats beside the title, and nothing covers text or header', async () => {
+            await simulate('place', 'n=8');
+            await sleep(600);
+            const box = (sel: string) => page.evaluate(`(() => { const r = ${FIND}('${sel}').getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; })()`);
+            const [title, bar, share, ruler, message, panel] = await Promise.all([
+                '[data-chat-title-menu]', '#ext-thread-meta', '[data-chat-share-button]', '#ext-overview-ruler', '[data-chatgpt-search-unit-key]', '#ext-top-panels'].map(box));
+            expect(bar.left).toBeGreaterThan(title.right);
+            expect(bar.right).toBeLessThan(share.left);
+            expect(bar.bottom).toBeLessThanOrEqual(52);
+            expect(ruler.top).toBeGreaterThanOrEqual(52);
+            expect(ruler.right).toBeLessThan(message.left);
+            expect(panel.top).toBeGreaterThan(share.bottom);
+            // Narrow: the text gives way.
+            await page.setViewport({ width: 900, height: 900 });
+            await sleep(600);
+            expect((await box('#ext-overview-ruler')).right).toBeLessThan((await box('[data-chatgpt-search-unit-key]')).left);
         });
 
         it('simulator: offers a button when the browser refuses the clipboard', async () => {

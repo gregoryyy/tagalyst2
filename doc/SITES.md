@@ -74,12 +74,23 @@ To add a site: a file in `src/sites/`, its hosts in `src/sites/hosts.ts`, the ho
 
 `PageReport` builds both. All text is replaced by filler of the same length. Ids are replaced by invented ones, equal ones by equal ones. Images, scripts, form values and links to other sites are left out. In labels (`aria-label`, `title`) and attribute values, common words of user interfaces stay, such as "Copy" or "assistant"; other words are replaced if they are labels, or if they appear in the page's text. A name that appears only in an attribute of its own could pass, so look a report over before you publish it.
 
-The extension doesn't run on Claude and Gemini yet. For these, `npm run capture-script` writes `dist/capture-page.js`. Pasted into the DevTools console of an open chat, it saves the same kind of page.
+The extension doesn't run on Claude, Gemini or other sites yet, but the icon can save their pages too: a click on it allows it to read that one tab (`activeTab`). Without the extension, `npm run capture-script` writes `dist/capture-page.js`. Pasted into the DevTools console of an open chat, it saves the same kind of page.
+
+## ChatGPT in December 2026
+
+From a saved page:
+
+- The page keeps the last few chats, each with its own `<main>`, header, scroller and message field. The hidden ones come first, so everything is looked up among what is laid out (`PageModel.shown`).
+- The address changes before the messages do. Each chat's messages name their chat (`chatOf`); those of a chat that was open before are left out.
+- The scroller runs from top to bottom, not reversed as reports said. Reversed ones still work.
+- Each turn has a box with a fixed height (`data-virtualized-turn`). `content/chatgpt.css` lifts it while a message in it is collapsed.
+- `data-virtualized-turns-below` says whether more follows (`moreBelow`).
+- There is no model button in the header any more. The title bar floats beside the chat's title (`headerRoom`).
 
 ## Tests
 
 - **Contract test** (`test/sites/contract.test.ts`): one set of checks for the page model, run on every page in `test/fixtures/sites/`. A new variant is done when it passes.
-- **Pages** start with a comment that gives origin, address and expected variant. The origin is `synthetic`, or `captured <month>` for a saved page. So far there are only synthetic ones.
+- **Pages** start with a comment that gives origin, address and expected variant. The origin is `synthetic`, or `captured <month>` for a saved page. So far there are only synthetic ones; the structure of `units-2026-panes.html` follows a page saved in December 2026.
 - **Boundary test** (`test/sites/boundary.test.ts`): fails when a site's name, host or selector appears outside `src/sites/`, or when the manifest names other hosts than the definitions.
 - **Report test** (`test/sites/page-report.test.ts`): nothing private in a report, and the extension reads a saved page like the original.
 - **Browser tests** run the main scenarios on both page structures.

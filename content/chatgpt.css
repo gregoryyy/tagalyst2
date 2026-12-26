@@ -1,0 +1,5 @@
+/* ChatGPT gives each turn a box of the height it has measured. A collapsed message must not leave its room behind. */
+[data-virtualized-turn]:has(.ext-collapsed) {
+    height: auto !important;
+    contain: none !important;
+}

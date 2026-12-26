@@ -65,7 +65,9 @@ class PageReport {
         title.textContent = document.title.split(sitePage.site.label).map(part => this.filler(part)).join(sitePage.site.label);
         const style = doc.createElement('style');
         style.textContent = this.css().replace(/<\//g, '<\\/');
-        head.append(title, style);
+        const charset = doc.createElement('meta');
+        charset.setAttribute('charset', 'utf-8');
+        head.append(charset, title, style);
         const origin = `origin: captured ${new Date().toISOString().slice(0, 7)} | url: https://${location.host}${this.path(location.pathname)} | variant: ${sitePage.messagesVariant || 'unknown'}`;
         return `<!DOCTYPE html>\n<!-- ${origin} -->\n${root.outerHTML}\n`;
     }

@@ -44,6 +44,8 @@ class PanelRoom {
     private container: HTMLElement | null = null;
     private target: HTMLElement | null = null;
     private width = 0;
+    /** From the left edge: the overview and some space. */
+    private static readonly ruler = 38;
 
     watch(container: HTMLElement) {
         this.reset();
@@ -62,6 +64,8 @@ class PanelRoom {
         this.observer = null;
         this.target?.classList.remove('ext-panel-room');
         this.target?.style.removeProperty('--ext-panel-room');
+        this.target?.classList.remove('ext-ruler-room');
+        this.target?.style.removeProperty('--ext-ruler-room');
         this.target = this.container = null;
         this.width = 0;
     }
@@ -72,7 +76,7 @@ class PanelRoom {
         if (!target || !container) return;
         this.width = target.offsetWidth;
         const scrollTop = target.scrollTop;
-        target.classList.remove('ext-panel-room');
+        target.classList.remove('ext-panel-room', 'ext-ruler-room');
         const room = this.measure(target, container);
         if (room) {
             target.style.setProperty('--ext-panel-room', `${room}px`);
@@ -80,7 +84,26 @@ class PanelRoom {
         } else {
             target.style.removeProperty('--ext-panel-room');
         }
+        this.makeRoomForRuler(target, container);
         if (target.scrollTop !== scrollTop) target.scrollTop = scrollTop;
+    }
+
+    /** The overview is at the left edge, where the text starts if the window is narrow. */
+    private makeRoomForRuler(target: HTMLElement, container: HTMLElement) {
+        target.style.removeProperty('--ext-ruler-room');
+        if (!shadowHostService.getById('ext-overview-ruler')) return;
+        const messages = ThreadDom.defaultEnumerateMessages(container).slice(-12);
+        if (!messages.length) return;
+        const wanted = container.getBoundingClientRect().left + PanelRoom.ruler;
+        let padding = parseFloat(getComputedStyle(target).paddingLeft) || 0;
+        // A centered column moves by less than the room given.
+        for (let i = 0; i < 3; i++) {
+            const missing = wanted - Math.min(...messages.map(el => el.getBoundingClientRect().left));
+            if (missing <= 0) return;
+            padding = Math.ceil(padding + missing);
+            target.style.setProperty('--ext-ruler-room', `${padding}px`);
+            target.classList.add('ext-ruler-room');
+        }
     }
 
     private measure(target: HTMLElement, container: HTMLElement): number {

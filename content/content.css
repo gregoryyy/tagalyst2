@@ -45,6 +45,24 @@
     padding-right: var(--ext-panel-room) !important;
 }
 
+/* In a page header of one line. */
+.ext-thread-meta--beside {
+    max-width: min(640px, var(--ext-header-room)) !important;
+    padding-block: 1px !important;
+    box-shadow: none !important;
+}
+
+.ext-thread-meta--beside .ext-thread-meta-sub {
+    flex-wrap: nowrap !important;
+    white-space: nowrap;
+}
+
+/* Where messages would run under the overview; see PanelRoom. */
+.ext-ruler-room {
+    box-sizing: border-box !important;
+    padding-left: var(--ext-ruler-room) !important;
+}
+
 /* The site has buttons at the top right; see PageModel.hasHeaderActions. */
 #tagalyst-overlay-host[data-low-panels] {
     --ext-top-panels-top: calc(18px + 64px);

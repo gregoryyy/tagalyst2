@@ -25,8 +25,8 @@ siteDefinitions.push((() => {
                 body: '.markdown',
             },
             {
-                // From reports about other extensions, not from the live site.
-                // The key is "<turn>:user", "<turn>:assistant", or a part that is no message.
+                // Checked with a page saved in December 2026. The key is "<turn>:<n>:user",
+                // "<turn>:<n>:assistant", or a part that is no message; in older reports without <n>.
                 name: 'units-2026',
                 select: '[data-chatgpt-search-unit-key$=":user"], [data-chatgpt-search-unit-key$=":assistant"]',
                 role: el => el.getAttribute('data-chatgpt-search-unit-key')?.split(':').pop() || null,
@@ -51,7 +51,7 @@ siteDefinitions.push((() => {
             find: page => {
                 for (const name of ['[data-testid*="model-switcher"]', '[aria-label*="model" i]', '[aria-label*="mode" i]', '[data-testid*="mode" i]']) {
                     const button = Array.from(document.querySelectorAll<HTMLElement>(`header button${name}`))
-                        .find(el => !page.closestMessage(el) && !el.closest('nav, aside') && !Utils.isExtensionNode(el));
+                        .find(el => PageModel.isShown(el) && !page.closestMessage(el) && !el.closest('nav, aside') && !Utils.isExtensionNode(el));
                     if (button) return button;
                 }
                 return null;
@@ -88,9 +88,16 @@ siteDefinitions.push((() => {
             || document.querySelector<HTMLElement>('nav a[href*="/project"]'),
         titleSeparator: '•',
 
+        // Since December 2026 the header has the chat's title, in a breadcrumb with its project, and no
+        // room for another element: what is put in gets clipped.
+        headerTitle: 'main header [data-chat-title-menu]',
+        // The page keeps the last few chats, hidden, each with a <main> of its own.
+        chatOf: el => el.closest('[data-chatgpt-conversation-selection-target]')?.getAttribute('data-chatgpt-conversation-selection-target') || null,
+        moreBelow: scroller => (scroller.querySelector('[data-virtualized-turn]')
+            ? !!scroller.querySelector('[data-virtualized-turns-below="true"]') : null),
         unloadingScroller: '[data-app-action-timeline-scroll]',
         pageHeader: '#page-header, main header',
-        headerActions: '#conversation-header-actions',
+        headerActions: '#conversation-header-actions, main header [data-chat-share-button]',
         composer: '#prompt-textarea, main form textarea, main form [contenteditable="true"]',
         preformatted: '.whitespace-pre-wrap, [data-user-message-bubble="true"]',
         isAttachment: node => node.matches('[id^="textdoc-message"], #codemirror, .textdoc-message')

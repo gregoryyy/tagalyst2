@@ -235,7 +235,7 @@ class ThreadRenderService {
         this.threadIndex.merge(
             messages,
             nearTop && (!virtual || this.isStart(messages[0].adapter.key)),
-            scroll.height - scroll.toOffset(last.bottom) <= slack,
+            sitePage.hasMoreBelow(scroll.el) === null ? scroll.height - scroll.toOffset(last.bottom) <= slack : !sitePage.hasMoreBelow(scroll.el),
         );
         if (virtual) this.threadIndex.keepMarkdown();
     }
@@ -243,7 +243,8 @@ class ThreadRenderService {
     private async syncThreadMetadata() {
         if (!this.threadId) return;
         const threadId = this.threadId;
-        const { complete, promptCount, charCount } = this.threadIndex;
+        const { promptCount, charCount } = this.threadIndex;
+        const complete = this.threadIndex.complete && this.threadIndex.endSeen;
         const meta = await this.threadMetadataService.update(threadId, stored => {
             // A partly loaded thread only proves a minimum.
             stored.length = complete ? promptCount : Math.max(stored.length || 0, promptCount);

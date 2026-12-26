@@ -4,9 +4,27 @@
     const byId = (id: string) => document.getElementById(id)!;
     const say = (text: string) => { byId('done').textContent = text; };
 
-    const ask = async (type: string) => {
-        const [tab] = await api.tabs.query({ active: true, currentWindow: true });
-        return api.tabs.sendMessage(tab.id, { type });
+    const currentTab = async () => (await api.tabs.query({ active: true, currentWindow: true }))[0];
+    const ask = async (type: string) => api.tabs.sendMessage((await currentTab()).id, { type });
+    let known = false;
+
+    /**
+     * The report of a page on which the extension does not run. The click on the icon allows it to
+     * look at this one tab. Nothing stays there but the unused code.
+     */
+    const reportOf = async (what: 'structure' | 'capture'): Promise<string> => {
+        const target = { tabId: (await currentTab()).id };
+        const run = async (func: (...args: any[]) => unknown, ...args: unknown[]) => (await api.scripting.executeScript({ target, func, args }))[0].result;
+        const loaded = await run(() => {
+            const scope = globalThis as any;
+            if (scope.PageReport) return true;
+            const name = location.hostname.replace(/^www\./, '').split('.')[0];
+            scope.EXT_ATTR = 'data-ext-owned';
+            scope.sitePage = { site: { site: location.hostname, label: name.charAt(0).toUpperCase() + name.slice(1) }, messagesVariant: null };
+            return false;
+        });
+        if (!loaded) await api.scripting.executeScript({ target, files: ['content/content/services/page-report.js'] });
+        return await run((name: string) => new (globalThis as any).PageReport()[name](), what) as string;
     };
 
     const showStatus = (status: any) => {
@@ -23,21 +41,22 @@
             return item;
         }));
         byId('report').hidden = false;
+        known = true;
     };
 
     const run = (id: string, action: () => Promise<string>) => byId(id).addEventListener('click', () => {
         action().then(say, err => {
             console.error('[tagalyst]', err);
-            say('That failed. Reload the page and try again.');
+            say(known ? 'That failed. Reload the page and try again.' : 'Chrome does not allow this here. Open the page, then click the icon again.');
         });
     });
 
     run('copy-structure', async () => {
-        await navigator.clipboard.writeText(await ask('tagalyst.structure'));
+        await navigator.clipboard.writeText(await (known ? ask('tagalyst.structure') : reportOf('structure')));
         return 'Copied. Nothing was sent.';
     });
     run('save-page', async () => {
-        const url = URL.createObjectURL(new Blob([await ask('tagalyst.capture')], { type: 'text/html' }));
+        const url = URL.createObjectURL(new Blob([await (known ? ask('tagalyst.capture') : reportOf('capture'))], { type: 'text/html' }));
         const link = document.createElement('a');
         link.href = url;
         link.download = 'tagalyst-page.html';
@@ -52,7 +71,10 @@
     byId('settings').addEventListener('click', () => api.runtime.openOptionsPage());
 
     const refresh = () => ask('tagalyst.status').then(showStatus).catch(() => {
-        byId('status').textContent = 'Tagalyst does not run on this page. If this is a chat, reload it.';
+        known = false;
+        byId('status').textContent = 'Tagalyst does not run on this page. If it is a chat on a supported site, reload it.';
+        byId('report-title').textContent = 'To support this site';
+        byId('report').hidden = false;
     });
     refresh();
     setInterval(refresh, 1000);

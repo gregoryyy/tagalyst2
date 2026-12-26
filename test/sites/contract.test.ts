@@ -69,6 +69,30 @@ describe.each(fixtures)('page of $name', fixture => {
     });
 });
 
+describe('a page that keeps other chats, hidden and in front', () => {
+    const panes = () => load(fixtures.find(({ name }) => name.endsWith('units-2026-panes.html'))!);
+
+    it('takes everything from the open one', () => {
+        const page = panes();
+        const texts = page.findMessages(document).map((el: Element) => el.textContent);
+        expect(texts).toHaveLength(4);
+        expect(texts.join()).not.toContain('Hidden');
+        const open = document.querySelector('[data-app-shell-active-page="true"]')!;
+        [page.contentRoot(), page.chatArea(), page.pageHeader(), page.composer()].forEach(el => expect(open.contains(el)).toBe(true));
+    });
+
+    it('does not take the messages of the last chat for those of the next, whose address is already there', () => {
+        const page = panes();
+        expect(page.findMessages(document)).toHaveLength(4);
+        history.replaceState({}, '', '/c/00000000-0000-4000-8000-000000000009');
+        expect(page.findMessages(document)).toEqual([]);
+        // A new chat can have another id in the page at first.
+        const fresh = panes();
+        history.replaceState({}, '', '/c/00000000-0000-4000-8000-000000000077');
+        expect(fresh.findMessages(document)).toHaveLength(4);
+    });
+});
+
 describe('choosing a variant', () => {
     const page = () => new PageModel(siteDefinitions[0]);
     const unit = (key: string, id: string, text = 'text') =>
