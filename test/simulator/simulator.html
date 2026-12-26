@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<!--
+  Simulates how a chat site loads and scrolls. How its page is built comes from sites/<site>.json.
+  Address: ?n=prompts &batch=turns fetched at a time (0: all) &estimate=px assumed for a turn before it is shown
+           &lag=ms from a click in the list until the other chat is shown
+  Chats in the list: ?list=how many more come, ten at a time, when it is scrolled to its end
+  A new chat (the site's `newChat` address): ?draft=text already in the field &limit=characters it takes
+  All text is made up. No code or text of a real site.
+-->
+<html lang="en">
+<head><meta charset="utf-8"><title>Simulated chat</title>
+<style>
+  html, body { margin: 0; height: 100%; font: 16px/1.6 sans-serif; }
+  #app { display: flex; height: 100%; }
+  #app > :first-child { width: 200px; flex: none; }
+  .pane { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  header, .header { height: 52px; flex: none; }
+  form { height: 60px; flex: none; border-top: 1px solid #ccc; }
+  header, .header { display: flex; align-items: center; justify-content: space-between; }
+  nav a { display: block; }
+  header nav { width: auto; }
+  .scroller { flex: 1; min-height: 0; overflow-y: auto; display: flex; overflow-anchor: none; }
+  .scroller.reversed { flex-direction: column-reverse; }
+  .content { flex: 0 0 auto; width: 100%; }
+  .turns { display: flow-root; }
+  .turn { max-width: 720px; margin: 0 auto; display: flow-root; }
+  user-query, model-response, message-content, rich-textarea, chat-window { display: block; }
+  chat-window.pane { display: flex; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+</style></head>
+<body><div id="app"></div>
+<script>
+const SITE = /*SITE*/null/*END*/;
+const query = new URLSearchParams(location.search);
+const n = Number(query.get('n') || 80);
+const batch = Number(query.get('batch') || 0);
+const estimate = Number(query.get('estimate') || 400);
+const chat = location.pathname.split('/').pop();
+const fill = (template, values) => template.replace(/\{(\w+)\}/g, (_, name) => values[name] ?? '');
+const WORDS = 'river stone lamp paper window garden signal copper meadow harbor'.split(' ');
+const words = (seed, count) => Array.from({ length: count }, (_, i) => WORDS[(seed * 7 + i * 3) % WORDS.length]).join(' ');
+const hash = name => [...name].reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) % 65536, 7).toString(16).padStart(4, '0');
+const id = (i, role, chat) => `00000000-${hash(chat)}-4000-8000-${role === 'user' ? 1 : 2}${String(i).padStart(11, '0')}`;
+const turn = (i, chat, count) => {
+  const el = document.createElement('div');
+  el.className = 'turn';
+  const paragraphs = 1 + (i * 5) % 9;
+  const html = `<h2>Answer ${i + 1}</h2>` + Array.from({ length: paragraphs }, (_, k) => `<p>${words(i + k, 30 + (i * 11) % 60)}</p>`).join('');
+  const place = role => ({ at: 2 * i + role, of: 2 * count });
+  el.innerHTML = fill(SITE.user, { ...place(1), turn: `t${i + 1}`, id: id(i + 1, 'user', chat), text: `Question ${i + 1} in ${chat} about ${words(i, 3)}` })
+    + fill(SITE.assistant, { ...place(2), turn: `t${i + 1}`, id: id(i + 1, 'assistant', chat), html });
+  return el;
+};
+const attributes = (el, values, chat) => Object.entries(values || {}).forEach(([name, value]) => {
+  if (name === 'class') el.classList.add(value); else el.setAttribute(name, fill(value, { chat }));
+});
+
+/** One chat in the page, with a <main> of its own. */
+class Pane {
+  constructor(chat, n) {
+    this.chat = chat;
+    this.n = n;
+    this.first = batch ? Math.max(0, n - batch) : 0;
+    this.measured = new Map();
+    this.mounted = new Map();
+    this.main = document.createElement(SITE.main?.tag || 'main');
+    this.main.classList.add('pane');
+    attributes(this.main, SITE.main?.attributes, chat);
+    this.main.innerHTML = `${fill(SITE.header, { chat })}<div class="scroller"><div class="content"><div class="turns"></div></div></div>${SITE.composer}`;
+    this.scroller = this.main.querySelector('.scroller');
+    attributes(this.scroller, SITE.scroller, chat);
+    this.scroller.classList.toggle('reversed', SITE.reversed);
+    this.turns = this.main.querySelector('.turns');
+    attributes(this.scroller.firstChild, SITE.content, chat);
+    this.sizes = new ResizeObserver(entries => {
+      let changed = false;
+      entries.forEach(({ target }) => {
+        const h = target.offsetHeight;
+        if (!h || !target.isConnected || this.measured.get(target.index) === h) return;
+        this.measured.set(target.index, h);
+        changed = true;
+      });
+      if (changed) requestAnimationFrame(() => this.render());
+    });
+    this.scroller.addEventListener('scroll', () => {
+      // It keeps to the end until somebody scrolls away from there.
+      if (Math.abs(this.scroller.scrollTop - this.kept) > 1) this.touched = true;
+      this.render();
+    }, { passive: true });
+  }
+  height(i) { return this.measured.get(i) ?? estimate; }
+  top() {
+    const { scrollTop, scrollHeight, clientHeight } = this.scroller;
+    return SITE.reversed ? scrollHeight - clientHeight + scrollTop : scrollTop;
+  }
+  start() {
+    this.turns.style.height = `${(this.n - this.first) * estimate}px`;
+    if (!SITE.reversed) this.keepEnd();
+    this.render();
+  }
+  keepEnd() {
+    this.scroller.scrollTop = this.scroller.scrollHeight;
+    this.kept = this.scroller.scrollTop;
+  }
+  render() {
+    if (!this.main.isConnected || !this.scroller.clientHeight) return;
+    const { scroller, mounted } = this;
+    const edge = scroller.getBoundingClientRect().top;
+    // Like the site: what is being read stays where it is when heights above it change.
+    const atEnd = !SITE.reversed && this.touched !== true;
+    const anchor = [...mounted].sort((a, b) => a[0] - b[0]).find(([, el]) => el.getBoundingClientRect().bottom > edge);
+    const wanted = anchor?.[1].getBoundingClientRect().top;
+    const from = this.top() - 500, to = this.top() + scroller.clientHeight + 500;
+    // Some sites keep the end in the page, wherever the user is.
+    const tail = this.n - (SITE.keepsLast || 0);
+    let y = 0, skipped = 0;
+    const want = [], before = new Map();
+    for (let i = this.first; i < this.n; i++) {
+      const h = this.height(i);
+      if ((y + h > from && y < to) || i >= tail) { want.push(i); before.set(i, skipped); skipped = 0; }
+      else skipped += h;
+      y += h;
+    }
+    mounted.forEach((el, i) => { if (!want.includes(i)) { this.sizes.unobserve(el.firstChild); el.remove(); mounted.delete(i); } });
+    let previous = null;
+    want.forEach(i => {
+      if (!mounted.has(i)) {
+        const box = document.createElement('div');
+        attributes(box, SITE.turn, this.chat);
+        const el = turn(i, this.chat, this.n);
+        el.index = i;
+        box.append(el);
+        mounted.set(i, box);
+        if (previous) previous.after(box); else this.turns.prepend(box);
+        this.sizes.observe(el);
+      }
+      const box = mounted.get(i);
+      // The height it had when it was measured, whatever is in it now.
+      box.style.cssText = `height: ${this.height(i)}px; contain: size; overflow-y: clip; margin-top: ${before.get(i)}px`;
+      previous = box;
+    });
+    this.turns.style.height = `${y}px`;
+    if (SITE.below) {
+      if (want.length && want[want.length - 1] < this.n - 1) this.turns.setAttribute(SITE.below, 'true');
+      else this.turns.removeAttribute(SITE.below);
+    }
+    if (atEnd) this.keepEnd();
+    else if (!SITE.reversed && anchor?.[1].isConnected) {
+      const off = anchor[1].getBoundingClientRect().top - wanted;
+      if (Math.abs(off) > 1) scroller.scrollTop += off;
+    }
+    if (this.first > 0 && this.top() < 800 && !this.loading) {
+      this.loading = true;
+      setTimeout(() => {
+        this.loading = false;
+        const old = this.first;
+        this.first = Math.max(0, old - batch);
+        // Room for the older ones above, before they are there.
+        const added = (old - this.first) * estimate;
+        this.turns.style.height = `${y + added}px`;
+        const next = [...mounted].sort((a, b) => a[0] - b[0])[0]?.[1];
+        if (next && !SITE.reversed) { next.style.marginTop = `${parseFloat(next.style.marginTop) + added}px`; scroller.scrollTop += added; }
+        this.render();
+      }, 150);
+    }
+  }
+}
+
+const app = document.getElementById('app');
+app.innerHTML = fill(SITE.list, { chat });
+const panes = new Map();
+/** Shows a chat. The one before stays in the page, hidden and in front, as on the real site. */
+const show = (name, count) => {
+  document.title = fill(SITE.title || '{chat} title', { chat: name });
+  panes.forEach(pane => { pane.main.style.display = 'none'; });
+  let pane = panes.get(name);
+  if (!pane) { pane = new Pane(name, count); panes.set(name, pane); app.append(pane.main); pane.main.style.display = ''; pane.start(); }
+  pane.main.style.display = '';
+};
+const countOf = name => (name === 'other' ? 6 : n);
+app.firstElementChild.addEventListener('click', evt => {
+  const link = evt.target.closest('a');
+  if (!link) return;
+  evt.preventDefault();
+  history.pushState({}, '', link.getAttribute('href'));
+  // The address is ahead of the page.
+  setTimeout(() => show(link.getAttribute('href').split('/').pop(), countOf(link.getAttribute('href').split('/').pop())), Number(query.get('lag') || 400));
+});
+const list = app.firstElementChild;
+let listed = 0;
+const more = () => {
+  for (const end = Math.min(listed + 10, Number(query.get('list') || 0)); listed < end; listed++) {
+    const link = document.createElement('a');
+    const name = `aaaa${1000 + listed}bbbb`;
+    link.href = SITE.path + name;
+    link.textContent = `${name} title`;
+    link.style.cssText = 'display: block; height: 90px';
+    list.append(link);
+  }
+};
+if (query.get('list')) {
+  list.style.cssText = 'overflow-y: auto; height: 100%';
+  more();
+  list.addEventListener('scroll', () => { if (list.scrollTop + list.clientHeight > list.scrollHeight - 20) setTimeout(more, 300); });
+}
+if (location.pathname === SITE.newChat) {
+  const main = document.createElement(SITE.main?.tag || 'main');
+  main.className = 'pane';
+  main.innerHTML = SITE.composer;
+  const { draft, limit } = Object.fromEntries(query);
+  const field = main.querySelector('[contenteditable="true"]');
+  if (draft) field.textContent = draft;
+  // A site may take only so much.
+  if (limit) field.addEventListener('input', () => { if (field.innerText.length > limit) field.textContent = field.innerText.slice(0, limit); });
+  setTimeout(() => app.append(main), 200);
+} else setTimeout(() => show(chat, n), 200);
+</script></body></html>

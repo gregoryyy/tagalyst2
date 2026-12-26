@@ -1,0 +1,177 @@
+# Shared storage
+
+Status: implemented for ChatGPT, Claude and Gemini, with the library page; the history import for ChatGPT only. It goes with [SITES.md](SITES.md).
+
+Goal: one place to find everything from ChatGPT, Claude, Gemini and later sites: marks, and the text of the chats.
+
+## Decisions
+
+| Question | Decision |
+|---|---|
+| Snippets | Adjustable: by paragraphs (default) or a number of characters. Semantic chunks may follow. |
+| What is searched | Whole chats. Ranking, filters and facets can be changed later. |
+| Sync between computers | None. An import that merges, and a copy in a folder instead. |
+| Tag names | One set for all sites, lower case. |
+
+Two consequences run through the design. Texts are stored whole and as facts, and everything that may change (snippets, ranking, facets) is made from them. And texts are kept apart from marks: marks are the user's work and can't be recreated, texts can.
+
+## Two stores
+
+| | Marks and chats | Texts |
+|---|---|---|
+| Where | `chrome.storage.local` | IndexedDB `tagalyst` of the extension |
+| Key | `chat:<site>:<chatId>` | chat key and message key |
+| Types | `ChatRecord`, `Mark` in `src/shared/records.ts` | `TextRecord` in `src/worker/text-store.ts` |
+| Read by | every tab and the library, with change events | worker and the extension's pages |
+
+Both belong to the extension, so all sites share them. The `unlimitedStorage` permission lifts the limit of 10 MB; Chrome shows no warning for it.
+
+**Chats.** One record per chat with title, the user's name for it, project, link, counts, star, tags, note and all marks. Every opened chat has one, for the counts in the sidebar.
+
+**Marks.** What the user attached to one message, with role, position, snippet and dates. Converted marks have no dates, and none are invented.
+
+**Texts.** One entry per message: Markdown, role, hash, place in the chat (`ordinal`, `prev`), first and last time saved. Markdown keeps paragraphs, lists and code apart, which later methods for snippets need. `ordinal` is only set when the whole chat is known; `prev` links neighbours before that. Earlier branches of an edited chat stay.
+
+## Snippets
+
+`src/shared/snippets.ts` has a list of methods. A method turns a text into spans:
+
+```ts
+snippetStrategies.chars = { split: (text, size) => [{ start: 0, end: 300 }, …] };
+```
+
+- `logic` joins whole Markdown blocks (heading with its paragraph, list, table, code, formula) up to the size. `chars` cuts after a number of characters.
+- The setting names the method and the size: `snippetStrategy` and `snippetSize`. Options shows both. Installations from before 0.8.2 keep `chars` until it is changed there.
+- A method may return a promise, so one that asks a model fits in.
+- A mark keeps its first snippet and the name of the method that made it. When the setting changes, the worker makes all of them again from the stored texts. Marks whose text is not stored follow when their chat is next opened.
+- Snippets of whole chats, for search, are not stored. The search makes them when it needs them, or keeps an index that can be thrown away.
+
+To add a method: an entry in the list, and its name in the setting.
+
+## One writer
+
+The service worker (`src/worker/store.ts`) makes all changes, one after the other. Tabs and pages read directly and send commands: `mark.update`, `mark.locate`, `chat.update`, `chat.texts`, and from the extension's own pages also `doc.update`, import and delete.
+
+- A command says what changed, not what the result should be. Two tabs can then change the same message without losing anything.
+- Each command can be repeated without harm. Chrome may stop a worker at any time; the tab then sends the command again.
+- If the user's change could not be saved, the page says so.
+- The worker takes the site from the sender's address, never from the message. Links are only kept if they lead to that site.
+
+## Finding a message again
+
+1. One of the mark's keys is the message's key: the site's id, or a hash if it has none.
+2. If the whole chat is known and the mark's message is not in it: role and text are equal. A short text must also be in the same place, because "yes" is often said twice.
+3. For an answer that was marked while it was being written: exactly one answer starts with the stored beginning.
+4. Otherwise the mark is unplaced. It stays stored with its snippet, and is never moved to a message that merely looks similar.
+
+After 2 and 3 the new key is added to the mark. The old one stays, so the mark is also found if the site goes back.
+
+## Saving texts
+
+The page hands over a chat's text two seconds after it has stopped changing, in small steps, and only what is new. Only what the browser has loaded can be saved: of a long chat, the part that was scrolled through. Chats that were not opened with this version are not in the store.
+
+## Conversion from schema 2
+
+The worker converts on first start, in one write. The old keys stay for one version so that the previous version still works; the next version removes them. If the conversion fails, nothing is written at all and the page says so. Export leaves the old keys out.
+
+## Export and import
+
+Export writes both stores into one JSON file, without texts if the box in Options is cleared. Import accepts files of all versions, checks them first, and asks:
+
+- **Add to what is here**: joins chat by chat and mark by mark. Nothing is dropped; different notes are joined; of a text the newer one stays, with the earlier date of the two. The order of a document stays as it is here.
+- **Replace everything**: texts are only replaced if the file has some.
+
+A mark that was deleted on one computer comes back from the other, because the file doesn't say what was deleted.
+
+## History from a site's export file
+
+"Add ChatGPT history…" in the library reads the ZIP file from ChatGPT (Settings, Data controls, Export data), or a `conversations.json` from it. `zip.ts` and `history-import.ts` read it as a stream, chat by chat. What a chat looks like in the file is in `src/sites/history-formats.ts`, one reader per site.
+
+- It is joined like any import. Marks and newer texts stay; the dates of messages come from the file.
+- All branches of a chat are read. Only messages of the last one get a place.
+- System messages, tool output and hidden messages are left out; pictures become `[Image]`.
+- The reader follows public descriptions of the format and has not been tried with a real file.
+
+## Reading a site's chats one by one
+
+"Index all … chats" in the library opens the chats of one site in a window of its own. The extension there saves each one as if the user had opened it; there is no second way of reading, and no call to a site's internal interfaces.
+
+- `ChatReader` (`src/worker/reader.ts`) keeps the state in `chrome.storage.session`: it is gone with the browser, and nothing starts by itself. `ReadingService` (`src/content/services/reading.ts`) does the page's part, and only in that tab.
+- First the page scrolls the site's list of chats (`listPath` in `src/sites/hosts.ts`) until nothing new comes. Each chat gets a record with its title, so it can be found by title before it was read.
+- Then each chat without `readAt` is opened, loaded to its start, and saved. After a pause of 12 to 20 seconds the page asks for the next one.
+- `readAt` in a chat's record is when all of it was last saved, from the first message to the last. Any visit sets it, and a site's export file does, too. A chat that was only read in part comes again in the next run.
+- Each message is saved with its height and the width of its column (`height`, `width`), unless it is collapsed. `ThreadIndex.heights()` turns them into heights at the present width, and judges messages without them by the length of their text, on the scale of the others. The overview bar takes its places from these, so they are right before the site has loaded the chat. In a simulated chat of 50 prompts with a picture in 12 answers, the marks were off by at most 0.5% of the bar on the second visit, and by up to 21% when judged by text length alone. How the site itself estimates heights while scrolling can't be changed from outside.
+- An alarm (permission `alarms`) gives up a page that says nothing for two minutes. After five failures in a row the run stops, and the window stays so that the user can see why.
+- A page nobody sees gets no animation frames. Our own drawing then uses a timer, but sites may load less; hence the window that should stay visible.
+
+## Size
+
+Measured in December 2026 in a cloud container with made-up texts of 1,500 characters, 24 messages per chat: 72,000 messages (108 million characters) take 161 MB on disk. One search through all of them takes about 0.15 s, and choosing excerpts for a question 0.6 s. The library page then uses about 560 MB of memory, which is the first limit to be reached. With `unlimitedStorage` the database may use the free disk. Texts in other scripts than Latin take more.
+
+So the search has no index of words: going through the texts is fast enough. Statistics are counted when they are shown, and not stored.
+
+## Copy in a folder
+
+"Keep a copy in a folder…" writes the library to a folder the user chooses:
+
+```
+chats/<site>/<id>.json        chat, marks and texts, to read in again
+markdown/<site>/<title>.md    the same for people and other programs
+```
+
+- The browser's own storage stays the one that is worked with. `unlimitedStorage` already lifts its limit, so the folder is not needed for space. It is a backup, it survives removing the extension, and other programs can search it.
+- Only an open library page can write there, and only what has changed. Chrome may ask for permission again after a restart; until then nothing is copied.
+- Nothing is lost through the folder: texts deleted in the browser stay in the files. If the browser's library was emptied or replaced, nothing is written until the folder has been read in ("Join"). `__tagalyst_library_id__` ties the two together.
+- Changes made to the files by hand are only read when joining.
+
+## Documents
+
+All messages with the same tag make a document (`document-view.ts`). Title and order are stored under `doc:<tag>`; messages tagged later come at the end, in the order of their chat. It can be copied or saved as Markdown, and printed.
+
+## The open chat
+
+A page may read the stored texts of its own chat (`chat.known`; the worker finds the chat by the tab's site and the id). `known-chat.ts` follows `prev` from the first loaded message to the start, so prompts have their numbers, and copies are whole, before the site has loaded that part. `start` marks a first message for which nothing older came although there was time to load it. Versions before 0.8.4 could take the first loaded message for the start, so a `prev: null` from them without `start` is not trusted.
+
+## Asking with excerpts
+
+"Ask AI" in the library finds messages that may help with a question and puts them, with the question, into the message field of a new chat in the user's own account at ChatGPT, Claude or Gemini. For the last two Chrome asks for access first, if they are not switched on yet. No key is needed, and the extension never presses send.
+
+- `ask.ts` finds the excerpts. Unlike the search it takes any of the words: rare ones count more, endings and common words (English, German) are ignored, and an answer also counts for what its prompt says. It finds words, not meanings; a local model could take the place of `find` later.
+- `listChats` adds the user's chats, one line each: title, month, start of the first prompt. The AI is asked to name those that fit by meaning. The list takes up to half of the room, first chats with hits, then the newest; a checkbox leaves it out. The filters of the library apply to it too.
+- A long message is cut to the pieces that fit. At most four messages come from one chat. The numbers are in `ASKING`.
+- `message` writes the text. Excerpts are numbered and have date and link, so that the answer can point to them. They are marked as quotations, and can't close their own frame.
+- Messages made this way are left out when the next question is asked.
+- The worker keeps the text in `chrome.storage.session` for the new tab only, until the page has it or the tab is closed. `src/content/services/ask.ts` types it in, behind a draft that may be there, and again if the site replaces the field while it starts.
+- A site takes questions if `newChatPath` is set in `src/sites/hosts.ts`.
+
+## Privacy
+
+- On disk, not encrypted: the text of every chat that is opened, titles and links. The setting "Keep the text of chats I open" turns this off, and "Delete texts" removes what is there.
+- Nothing leaves the computer, unless the user sends a question with excerpts; then these go to the AI site. The library shows them first, and any of them can be left out. An exported file and the folder contain all of it, readable by every program; a folder that is synchronized by a cloud service is sent there.
+
+## The library page
+
+`options/library.html`, opened from the popup of the icon. Each part that may change is on its own in `src/library/`:
+
+| File | What it decides |
+|---|---|
+| `documents.ts` | what can be found: each message with its mark, and each chat; the fields that are searched |
+| `search.ts` | what matches: all words, phrases in quotes, any case; which piece of a text is shown |
+| `ranking.ts` | the order. `rankHit` turns the facts of a hit into a number, with the weights in `RANKING` |
+| `facets.ts` | the filters. A facet is an entry in `libraryFacets` with a name and a function that gives a document's values |
+| `markdown-view.ts` | how a text is drawn: Markdown, formulas (KaTeX), diagrams (Mermaid), SVG |
+| `ask.ts`, `ask-view.ts` | which excerpts go with a question, and the text of the message |
+| `document-view.ts` | documents from messages with one tag |
+| `sources.ts`, `zip.ts`, `history-import.ts`, `folder.ts` | reading in a history, and the folder |
+| `library.ts` | the page |
+
+- Without a query the page shows everything that is marked.
+- Ranking looks at where the words are (title, tag, note, highlight, text), how often, how long the text is, whether it is marked, and its age.
+- A word that is only in the title finds the chat, not each of its messages.
+- Snippets are cut with the method from the settings; the piece with most of the words is shown.
+- Tags, notes and stars can be changed there; the changes go through the worker like all others.
+- Markdown from chats is drawn. HTML in it stays text, diagrams and SVG are shown as pictures so that no script in them can run, and pictures from the web are only links.
+
+**Without an index.** The page reads all texts when it opens and goes through them for each search. With 40,000 made-up messages (about 32 MB of text) in a headless browser a search took about 0.15 s. An index follows if this is too slow with real data.
+
+**Opening a hit.** The worker shows the chat in its tab, or in a new one, and passes on the message's keys and the places of its neighbours. `src/content/services/jump.ts` scrolls there. In a chat that loads only a part of itself it judges the distance by the neighbours, or goes upwards if it knows none. It stops when the user scrolls, clicks or types, and says so if the message is not there.

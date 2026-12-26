@@ -1,14 +1,16 @@
 {
   "name": "tagalyst2",
-  "version": "0.7.0",
+  "version": "0.8.9",
   "private": true,
   "scripts": {
-    "clean": "rm -rf .tsbuild content/content.js content/markdown.js content/content dom",
-    "build": "tsc -b",
+    "clean": "rm -rf .tsbuild content/content.js content/content content/sites content/shared content/types options/*.js options/shared options/sites options/worker options/library options/vendor options/types",
+    "build": "node scripts/vendor.js && tsc -b",
     "watch": "tsc -b --watch --preserveWatchOutput",
     "test": "jest",
     "test:watch": "jest --watch",
-    "test:e2e": "jest --runInBand test/e2e/puppeteer-smoke.test.ts",
+    "test:e2e": "npm run build && jest --runInBand test/e2e",
+    "capture-script": "npm run build && node scripts/capture-script.js",
+    "simulate": "npm run build && node scripts/simulate.js",
     "dist": "npm run clean && npm run build && node scripts/build.js"
   },
   "devDependencies": {
@@ -21,5 +23,10 @@
     "ts-jest": "^29.1.1",
     "ts-node": "^10.9.2",
     "typescript": "^5.3.3"
+  },
+  "dependencies": {
+    "katex": "0.19.2",
+    "markdown-it": "14.4.0",
+    "mermaid": "13.0.0"
   }
 }

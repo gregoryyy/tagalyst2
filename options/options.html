@@ -51,17 +51,53 @@
                 </tr>
             </tbody>
         </table>
+        <h2>Sites</h2>
+        <section class="storage-panel" id="sites"></section>
+        <h2>Library</h2>
+        <section class="storage-panel">
+            <label class="storage-row">
+                <span>Keep the text of chats I open, to search them</span>
+                <input type="checkbox" id="keep-texts">
+            </label>
+            <label class="storage-row">
+                <span>Cut texts into snippets</span>
+                <select id="snippet-strategy"></select>
+            </label>
+            <label class="storage-row">
+                <span>Length of a snippet, in characters</span>
+                <input type="number" id="snippet-size" min="50" max="5000" step="50">
+            </label>
+            <div class="storage-row">
+                <span>Texts are only on this computer</span>
+                <span id="texts-size">—</span>
+            </div>
+            <div class="storage-actions">
+                <button id="clear-texts" class="delete-btn" type="button">Delete texts</button>
+            </div>
+        </section>
         <h2>Local storage</h2>
         <section class="storage-panel">
             <div class="storage-row">
-                <span>Storage usage</span>
+                <span>Marks and settings</span>
                 <span id="storage-size">—</span>
             </div>
             <div class="storage-actions">
                 <button id="view-storage" type="button">View</button>
                 <button id="import-storage" type="button">Import</button>
                 <button id="export-storage" type="button">Export</button>
-                <button id="clear-storage" class="delete-btn" type="button">Delete</button>
+                <button id="clear-storage" class="delete-btn" type="button" title="Deletes marks, settings and texts">Delete</button>
+            </div>
+            <label class="storage-row">
+                <span>Include texts of chats in the export</span>
+                <input type="checkbox" id="export-texts" checked>
+            </label>
+            <div id="import-choice" class="storage-row" hidden>
+                <span id="import-name"></span>
+                <span class="storage-actions">
+                    <button id="import-merge" type="button">Add to what is here</button>
+                    <button id="import-replace" class="delete-btn" type="button">Replace everything</button>
+                    <button id="import-cancel" type="button">Cancel</button>
+                </span>
             </div>
         </section>
         <input type="file" id="import-file" accept="application/json" hidden />
@@ -69,6 +105,10 @@
     </main>
     <script src="shared/config.js"></script>
     <script src="shared/storage.js"></script>
+    <script src="sites/hosts.js"></script>
+    <script src="shared/records.js"></script>
+    <script src="shared/snippets.js"></script>
+    <script src="worker/text-store.js"></script>
     <script src="shared/globals.js"></script>
     <script src="options.js"></script>
 </body>

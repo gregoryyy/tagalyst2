@@ -14,8 +14,7 @@ class ConfigService {
      */
     async load(): Promise<typeof contentDefaultConfig> {
         if (this.loaded) return config;
-        const store = await this.storage.read([CONTENT_CONFIG_STORAGE_KEY]);
-        this.apply(store[CONTENT_CONFIG_STORAGE_KEY]);
+        this.apply(await this.storage.readConfig());
         this.loaded = true;
         return config;
     }
@@ -26,7 +25,6 @@ class ConfigService {
     apply(obj?: Partial<typeof contentDefaultConfig>) {
         config = { ...contentDefaultConfig, ...(obj || {}) };
         this.loaded = true;
-        this.enforceState();
         this.notify();
         this.scheduler.request();
         return config;
@@ -37,7 +35,7 @@ class ConfigService {
      */
     async update(partial: Partial<typeof contentDefaultConfig>) {
         const next = { ...config, ...partial };
-        await this.storage.write({ [CONTENT_CONFIG_STORAGE_KEY]: next });
+        await this.storage.writeConfig(next);
         this.apply(next);
     }
 
@@ -112,18 +110,16 @@ class ConfigService {
         return config.sidebarLabelsEnabled !== false;
     }
 
+    /** Returns true when the text of opened chats is saved for the library. */
+    keepsTexts() {
+        return config.keepTexts !== false;
+    }
+
     /**
      * Notifies subscribed listeners about a config change.
      */
     private notify() {
         this.listeners.forEach(listener => listener(config));
-    }
-
-    /**
-     * Ensures derived state (focus mode/tag selection) stays valid when config disables features.
-     */
-    private enforceState() {
-
     }
 } // ConfigService
 

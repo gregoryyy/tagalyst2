@@ -1,0 +1,10 @@
+/* ChatGPT gives each turn a box of the height it has measured. A collapsed message must not leave its room behind. */
+[data-virtualized-turn]:has(.ext-collapsed) {
+    height: auto !important;
+    contain: none !important;
+}
+
+/* Claude does the same. The toolbar needs room, too. */
+[data-testid="transcript-row"]:has(.ext-toolbar, .ext-collapsed) {
+    height: auto !important;
+}

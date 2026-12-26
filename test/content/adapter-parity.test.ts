@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { TextDecoder, TextEncoder } from 'util';
-import { ChatGptThreadAdapter, ThreadDom, TranscriptService, ApiThreadAdapter } from '../test-exports';
+import { ThreadDom, TranscriptService, ApiThreadAdapter } from '../test-exports';
 
 if (!(global as any).TextEncoder) (global as any).TextEncoder = TextEncoder;
 if (!(global as any).TextDecoder) (global as any).TextDecoder = TextDecoder;
@@ -32,6 +32,8 @@ function loadThreadFixture() {
     (global as any).document = window.document;
     (global as any).HTMLElement = window.HTMLElement;
     (global as any).Node = window.Node;
+    (global as any).Element = window.Element;
+    (global as any).NodeFilter = window.NodeFilter;
     (global as any).MutationObserver = window.MutationObserver;
     (global as any).getComputedStyle = window.getComputedStyle.bind(window);
     return dom;
@@ -40,11 +42,10 @@ function loadThreadFixture() {
 describe('Adapter parity (DOM vs API shim)', () => {
     it('produces equivalent transcripts', () => {
         const dom = loadThreadFixture();
-        const chatgptAdapter = new ChatGptThreadAdapter();
-        const threadDom = new ThreadDom(() => chatgptAdapter);
+        const threadDom = new ThreadDom();
         const transcriptService = new TranscriptService(threadDom);
         const container = dom.window.document.querySelector('main') as HTMLElement;
-        const domTranscript = transcriptService.buildTranscript(container, chatgptAdapter);
+        const domTranscript = transcriptService.buildTranscript(container, null);
 
         const payloads = domTranscript.messages.map(msg => ({
             id: msg.id || '',

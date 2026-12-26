@@ -1,4 +1,5 @@
 /// <reference path="./constants.ts" />
+/// <reference path="./services/shadow-host.ts" />
 /**
  * Grab bag of DOM-safe utilities used throughout the content script.
  */
@@ -40,6 +41,15 @@ namespace Utils {
         sel.addRange(range);
     }
 
+    /**
+     * The element an event really came from. Outside the overlay's shadow root, evt.target is
+     * only the overlay host.
+     */
+    export function eventOrigin(evt: Event): Element | null {
+        const origin = evt.composedPath?.()[0] ?? evt.target;
+        return origin instanceof Element ? origin : null;
+    }
+
     export function mountFloatingEditor(editor: HTMLElement, anchor: HTMLElement): () => void {
         editor.classList.add('ext-floating-editor');
         markExtNode(editor);
@@ -56,13 +66,11 @@ namespace Utils {
             const rect = anchor.getBoundingClientRect();
             const width = Math.min(420, window.innerWidth - 32);
             editor.style.width = `${width}px`;
-            const baseTop = window.scrollY + rect.top + 16;
-            const maxTop = window.scrollY + window.innerHeight - editor.offsetHeight - 16;
-            const top = clamp(baseTop, window.scrollY + 16, maxTop);
-            const baseLeft = window.scrollX + rect.right - width;
-            const minLeft = window.scrollX + 16;
-            const maxLeft = window.scrollX + window.innerWidth - width - 16;
-            const left = clamp(baseLeft, minLeft, maxLeft);
+            const baseTop = rect.top + 16;
+            const maxTop = window.innerHeight - editor.offsetHeight - 16;
+            const top = clamp(baseTop, 16, maxTop);
+            const baseLeft = rect.right - width;
+            const left = clamp(baseLeft, 16, window.innerWidth - width - 16);
             editor.style.top = `${top}px`;
             editor.style.left = `${left}px`;
         };
@@ -81,33 +89,22 @@ namespace Utils {
         };
     }
 
-    /**
-     * Generates a thread-level key using the conversation ID when available.
-     */
-    export function getThreadKey(): string {
-        try {
-            const u = new URL(location.href);
-            if (u.pathname && u.pathname.length > 1) return u.pathname.replace(/\W+/g, "-");
-        } catch { /* noop */ }
-        return hashString(document.title + location.host);
-    }
-
-    /**
-     * Returns the DOM-provided message UUID if available.
-     */
-    export function getMessageId(el: Element | null) {
-        return el?.getAttribute?.('data-message-id') || null;
-    }
-
-    /**
-     * Stable-ish per-message key derived from ChatGPT IDs or fallback heuristics.
-     */
-    export function keyForMessage(el: HTMLElement) {
-        const domId = getMessageId(el);
-        if (domId) return domId;
-        const text = normalizeText(el.innerText).slice(0, 4000); // perf cap
-        const idx = Array.prototype.indexOf.call(el.parentElement?.children || [], el);
-        return hashString(text + "|" + idx);
+    /** Shows a short message over the page. */
+    export function notify(text: string, action?: { label: string; run(): void }) {
+        shadowHostService.removeById('ext-notice');
+        const notice = document.createElement('div');
+        notice.id = 'ext-notice';
+        notice.setAttribute('role', 'status');
+        notice.textContent = text;
+        markExtNode(notice);
+        shadowHostService.append(notice);
+        if (action) {
+            const button = document.createElement('button');
+            button.textContent = action.label;
+            button.addEventListener('click', () => { notice.remove(); action.run(); });
+            notice.append(button);
+        }
+        setTimeout(() => notice.remove(), action ? 120000 : 6000);
     }
 
     /**
@@ -145,14 +142,10 @@ namespace Utils {
      * Determines whether a mutation record affects host content rather than extension nodes.
      */
     export function mutationTouchesExternal(record: MutationRecord) {
-        if (!isExtensionNode(record.target)) return true;
-        for (const node of record.addedNodes) {
-            if (!isExtensionNode(node)) return true;
-        }
-        for (const node of record.removedNodes) {
-            if (!isExtensionNode(node)) return true;
-        }
-        return false;
+        if (isExtensionNode(record.target)) return false;
+        // Our own insertions into site nodes don't count; the site removing our nodes does.
+        const added = Array.from(record.addedNodes);
+        return !added.length || record.removedNodes.length > 0 || !added.every(isExtensionNode);
     }
 
     /**

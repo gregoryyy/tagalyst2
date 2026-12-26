@@ -21,6 +21,10 @@ declare global {
 
     interface ChromeRuntime {
         getURL(path: string): string;
+        onMessage?: {
+            addListener(callback: (message: any, sender: any, respond: (answer: unknown) => void) => void): void;
+        };
+        sendMessage?(message: unknown): Promise<unknown>;
     }
 
     interface Chrome {
@@ -52,6 +56,8 @@ declare global {
     interface TagalystPair {
         query: HTMLElement | null;
         response: HTMLElement | null;
+        /** All messages answering the query; `response` is the first. */
+        responses: HTMLElement[];
         queryId: string | null;
         responseId: string | null;
     }

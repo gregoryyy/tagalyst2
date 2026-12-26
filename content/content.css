@@ -9,9 +9,62 @@
     --ext-toolbar-button-hover-bg: rgba(0, 0, 0, .12);
     --ext-toolbar-button-hover-border: rgba(0, 0, 0, .2);
     --ext-top-panels-top: 18px;
+    --ext-text: #111;
+    --ext-muted: rgba(0, 0, 0, .68);
+    --ext-line: rgba(0, 0, 0, .2);
+    --ext-soft: rgba(0, 0, 0, .1);
+    --ext-field: #fff;
+    --ext-accent: #2166dc;
 }
 
-:root:has(#conversation-header-actions) {
+:root[data-ext-theme="dark"] {
+    --ext-toolbar-surface: #26272b;
+    --ext-toolbar-border: rgba(255, 255, 255, .16);
+    --ext-toolbar-shadow: 0 8px 20px rgba(0, 0, 0, .35);
+    --ext-toolbar-button-bg: rgba(120, 165, 255, .16);
+    --ext-toolbar-button-border: rgba(255, 255, 255, .16);
+    --ext-toolbar-button-text: #ececec;
+    --ext-toolbar-button-hover-bg: rgba(255, 255, 255, .16);
+    --ext-toolbar-button-hover-border: rgba(255, 255, 255, .3);
+    --ext-text: #ececec;
+    --ext-muted: rgba(255, 255, 255, .7);
+    --ext-line: rgba(255, 255, 255, .22);
+    --ext-soft: rgba(255, 255, 255, .12);
+    --ext-field: #1b1c1f;
+    --ext-accent: #8fb2ff;
+}
+
+#tagalyst-overlay-host,
+.ext-toolbar {
+    color: var(--ext-text);
+}
+
+/* Where messages would run under the panels; see PanelRoom. */
+.ext-panel-room {
+    box-sizing: border-box !important;
+    padding-right: var(--ext-panel-room) !important;
+}
+
+/* In a page header of one line. */
+.ext-thread-meta--beside {
+    max-width: min(640px, var(--ext-header-room)) !important;
+    padding-block: 1px !important;
+    box-shadow: none !important;
+}
+
+.ext-thread-meta--beside .ext-thread-meta-sub {
+    flex-wrap: nowrap !important;
+    white-space: nowrap;
+}
+
+/* Where messages would run under the overview; see PanelRoom. */
+.ext-ruler-room {
+    box-sizing: border-box !important;
+    padding-left: var(--ext-ruler-room) !important;
+}
+
+/* The site has buttons at the top right; see PageModel.hasHeaderActions. */
+#tagalyst-overlay-host[data-low-panels] {
     --ext-top-panels-top: calc(18px + 64px);
 }
 
@@ -128,7 +181,8 @@
 .ext-message-length {
     font-size: 11px;
     font-weight: 600;
-    color: rgba(0, 0, 0, .65);
+    color: inherit;
+    opacity: .65;
     margin-right: .4rem;
     white-space: nowrap;
     min-width: 48px;
@@ -136,7 +190,8 @@
 }
 
 #ext-overview-ruler {
-    position: absolute;
+    position: fixed;
+    box-sizing: border-box;
     width: 20px;
     border-radius: 999px;
     border: 1px solid var(--ext-toolbar-border);
@@ -148,7 +203,7 @@
 }
 
 #ext-overview-ruler.ext-overview-expandable:hover {
-    width: 50px;
+    width: 58px;
     padding: 10px 8px;
     border-radius: 1rem;
 }
@@ -162,6 +217,29 @@
     inset: 0;
     pointer-events: auto;
     cursor: pointer;
+}
+
+.ext-overview-load {
+    display: none;
+    position: absolute;
+    left: 50%;
+    top: 3px;
+    z-index: 4;
+    transform: translateX(-50%);
+    width: 14px;
+    height: 14px;
+    padding: 0;
+    border: 1px solid var(--ext-toolbar-border);
+    border-radius: 50%;
+    background: var(--ext-toolbar-surface);
+    color: var(--ext-text);
+    font: 600 10px/1 sans-serif;
+    cursor: pointer;
+    pointer-events: auto;
+}
+
+.ext-overview-unnumbered .ext-overview-load {
+    display: block;
 }
 
 .ext-overview-marker-layer {
@@ -191,14 +269,10 @@
 .ext-overview-marker-layer--messages {
     --marker-color: rgba(90, 102, 120, .75);
     z-index: 1;
-    top: 4px;
-    bottom: 4px;
 }
 
 .ext-overview-marker-layer--highlights {
     z-index: 2;
-    top: 3px;
-    bottom: 3px;
 }
 
 .ext-overview-marker-layer--focus {
@@ -249,9 +323,8 @@
     top: 50%;
     transform: translateY(-50%);
     font-size: 9px;
-    color: rgba(30, 42, 68, .95);
+    color: var(--ext-text);
     opacity: 0;
-    transition: opacity .2s ease;
 }
 
 .ext-overview-marker--focus {
@@ -290,16 +363,21 @@
     content: '■';
 }
 
+/* The message the library has led to. */
+.ext-jump-target {
+    outline: 3px solid #2166dc;
+    outline-offset: 6px;
+    border-radius: 6px;
+}
+
 .ext-search-hit {
     position: relative;
     box-shadow: 0 0 0 2px rgba(161, 91, 253, 0.35) inset, 0 0 0 1px rgba(161, 91, 253, 0.6);
     border-radius: 6px;
 }
 
-.ext-search-mark {
-    background: rgba(161, 91, 253, 0.35);
-    border-radius: 3px;
-    padding: 0 2px;
+::highlight(tagalyst-search) {
+    background-color: rgba(161, 91, 253, 0.35);
 }
 
 #ext-overview-ruler.ext-overview-expandable:hover .ext-overview-marker[data-kind="message"] {
@@ -313,37 +391,22 @@
 }
 
 #ext-overview-ruler.ext-overview-expandable:hover .ext-overview-marker[data-kind="star"] {
-    left: 18px;
+    left: 28px;
 }
 
 #ext-overview-ruler.ext-overview-expandable:hover .ext-overview-marker[data-kind="tag"] {
-    left: 30px;
+    left: 39px;
 }
 
 #ext-overview-ruler.ext-overview-expandable:hover .ext-overview-marker[data-kind="search"] {
-    left: 42px;
+    left: 50px;
 }
 
-#ext-overview-ruler:hover .ext-overview-marker[data-kind="message"] {
-    left: 6px;
-}
-
-#ext-overview-ruler:hover .ext-overview-marker[data-kind="star"] {
-    left: 18px;
-}
-
-#ext-overview-ruler:hover .ext-overview-marker[data-kind="tag"] {
-    left: 30px;
-}
-
-#ext-overview-ruler:hover .ext-overview-marker[data-kind="search"] {
-    left: 42px;
-}
 .ext-ruler-viewport {
     position: absolute;
     left: -4px;
     right: -4px;
-    min-height: 14px;
+    box-sizing: border-box;
     border-radius: 12px;
     background: transparent;
     border: 2px solid rgba(120, 130, 150, .95);
@@ -353,9 +416,52 @@
 }
 
 
+/* The overlay host ignores the pointer, and its children inherit that. */
+#ext-page-controls > *,
+#ext-top-panels > *,
+#ext-overview-ruler,
+.ext-floating-editor {
+    pointer-events: auto;
+}
+
+#ext-notice {
+    position: fixed;
+    left: 50%;
+    bottom: 120px;
+    transform: translateX(-50%);
+    max-width: 420px;
+    padding: 8px 14px;
+    border-radius: 10px;
+    background: #1f2937;
+    color: #fff;
+    font: 13px/1.4 sans-serif;
+}
+
+#ext-notice button {
+    margin-left: 10px;
+    padding: 3px 10px;
+    border: 0;
+    border-radius: 6px;
+    background: #fff;
+    color: #1f2937;
+    font: inherit;
+    cursor: pointer;
+    pointer-events: auto;
+}
+
+/* Used when the site has no header to put the title bar into. */
+.ext-thread-meta--floating {
+    position: fixed;
+    max-width: 640px !important;
+    background: var(--ext-toolbar-surface);
+    pointer-events: auto;
+    z-index: 2147483643;
+}
+
 /* Collapse effect */
 .ext-collapsed {
-    max-height: 100px !important;
+    /* The toolbar and about three lines. */
+    max-height: 140px !important;
     overflow: hidden !important;
     position: relative;
 }
@@ -405,7 +511,7 @@
     font-size: 11px;
     padding: 0 .5rem;
     border-radius: .45rem;
-    background: rgba(0, 0, 0, .12);
+    background: var(--ext-soft);
     max-width: 260px;
     white-space: nowrap;
     overflow: hidden;
@@ -416,8 +522,8 @@
     position: absolute;
     z-index: 2147483647;
     display: none;
-    background: rgba(248, 249, 255, .98);
-    border: 1px solid rgba(15, 23, 42, .12);
+    background: var(--ext-toolbar-surface);
+    border: 1px solid var(--ext-line);
     border-radius: .6rem;
     box-shadow: 0 18px 40px rgba(15, 23, 42, .25);
     padding: .2rem .35rem;
@@ -429,21 +535,21 @@
     all: unset;
     font-size: 12px;
     font-weight: 600;
-    color: #1f1f28;
+    color: var(--ext-text);
     cursor: pointer;
     padding: .15rem .4rem;
     border-radius: .45rem;
-    background: rgba(255, 255, 255, .95);
+    background: var(--ext-toolbar-surface);
 }
 
 .ext-highlight-menu-btn[disabled] {
     opacity: .45;
     cursor: default;
-    background: rgba(255, 255, 255, .6);
+    background: var(--ext-toolbar-surface);
 }
 
 .ext-highlight-menu-btn:hover {
-    background: rgba(225, 232, 255, 1);
+    background: var(--ext-soft);
 }
 
 .ext-highlight-annotate {
@@ -456,14 +562,14 @@
 
 .ext-highlight-note {
     font-size: 11px;
-    color: #1f1f28;
+    color: var(--ext-text);
     padding: .15rem .25rem;
     max-width: 260px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
     margin-left: .25rem;
-    border-left: 1px solid rgba(15, 23, 42, .15);
+    border-left: 1px solid var(--ext-line);
     padding-left: .4rem;
 }
 
@@ -573,7 +679,7 @@
     letter-spacing: .08em;
     text-transform: uppercase;
     margin-bottom: .25rem;
-    color: rgba(0, 0, 0, .65);
+    color: var(--ext-muted);
     text-align: center;
 }
 
@@ -623,9 +729,9 @@
 
 .ext-tag-editor {
     margin-top: .6rem;
-    border: 1px solid rgba(0, 0, 0, .2);
+    border: 1px solid var(--ext-line);
     border-radius: .9rem;
-    background: rgba(255, 255, 255, .95);
+    background: var(--ext-toolbar-surface);
     box-shadow: 0 12px 24px rgba(0, 0, 0, .12);
     padding: .75rem;
     display: flex;
@@ -636,9 +742,9 @@
 
 .ext-note-editor {
     margin-top: .6rem;
-    border: 1px solid rgba(0, 0, 0, .2);
+    border: 1px solid var(--ext-line);
     border-radius: .9rem;
-    background: rgba(255, 255, 255, .95);
+    background: var(--ext-toolbar-surface);
     box-shadow: 0 12px 24px rgba(0, 0, 0, .12);
     padding: .75rem;
     display: flex;
@@ -648,7 +754,7 @@
 }
 
 .ext-floating-editor {
-    position: absolute;
+    position: fixed;
     z-index: 2147483646;
 }
 
@@ -657,13 +763,15 @@
     flex-direction: column;
     gap: .35rem;
     font-size: 13px;
-    color: rgba(0, 0, 0, .72);
+    color: var(--ext-muted);
 }
 
 .ext-note-input {
-    border: 1px solid rgba(0, 0, 0, .2);
+    border: 1px solid var(--ext-line);
     border-radius: .5rem;
     padding: .6rem .75rem;
+    background: var(--ext-field);
+    color: var(--ext-text);
     font-size: 14px;
     resize: vertical;
 }
@@ -687,7 +795,7 @@
     cursor: pointer;
     font-size: 13px;
     font-weight: 600;
-    background: rgba(0, 0, 0, .08);
+    background: var(--ext-soft);
 }
 
 .ext-note-save {
@@ -700,7 +808,7 @@
 }
 
 .ext-note-actions button:hover:not(.ext-note-save) {
-    background: rgba(0, 0, 0, .12);
+    background: var(--ext-soft);
 }
 
 @keyframes extFadeSlideIn {
@@ -746,16 +854,19 @@
     font-weight: 600;
     letter-spacing: .08em;
     text-transform: uppercase;
-    color: rgba(0, 0, 0, .65);
+    color: var(--ext-muted);
     display: block;
     margin-bottom: .25rem;
 }
 
 .ext-search-input {
     width: 100%;
-    border: 1px solid rgba(0, 0, 0, .2);
+    box-sizing: border-box;
+    border: 1px solid var(--ext-line);
     border-radius: .6rem;
     padding: .45rem .6rem;
+    background: var(--ext-field);
+    color: var(--ext-text);
     font-size: 13px;
 }
 
@@ -764,7 +875,7 @@
     margin-top: .35rem;
     font-size: 12px;
     font-weight: 600;
-    color: rgba(0, 0, 0, .7);
+    color: var(--ext-muted);
     text-align: right;
 }
 
@@ -811,13 +922,13 @@
 }
 
 .ext-tag-sidebar-row.ext-tag-selected .ext-tag-sidebar-count {
-    color: #2166dc;
+    color: var(--ext-accent);
 }
 
 .ext-tag-sidebar-empty {
     font-size: 11px;
     text-align: center;
-    color: rgba(0, 0, 0, .45);
+    color: var(--ext-muted);
 }
 
 
@@ -831,12 +942,12 @@
 .ext-pair-number {
     font-size: 13px;
     font-weight: 700;
-    color: #2166dc;
-    border: 1px solid #2166dc;
+    color: var(--ext-accent);
+    border: 1px solid var(--ext-accent);
     border-radius: 0;
     padding: 0 .55rem;
     line-height: 1.8;
-    background: white;
+    background: var(--ext-toolbar-surface);
 }
 
 .ext-tag-editor-input {
@@ -855,7 +966,7 @@
 
 .ext-tag-editor-input:empty::before {
     content: attr(data-placeholder);
-    color: rgba(0, 0, 0, .4);
+    color: var(--ext-muted);
 }
 
 .ext-tag-editor-actions {
@@ -871,7 +982,7 @@
     cursor: pointer;
     font-size: 13px;
     font-weight: 600;
-    background: rgba(0, 0, 0, .08);
+    background: var(--ext-soft);
 }
 
 .ext-tag-editor-save {
@@ -884,5 +995,5 @@
 }
 
 .ext-tag-editor-actions button:hover:not(.ext-tag-editor-save) {
-    background: rgba(0, 0, 0, .12);
+    background: var(--ext-soft);
 }

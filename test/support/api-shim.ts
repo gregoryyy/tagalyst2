@@ -1,7 +1,7 @@
-/// <reference path="../utils.ts" />
-/// <reference path="../dom/message-adapters.ts" />
-/// <reference path="../dom/thread-dom.ts" />
-/// <reference path="../../types/domain.d.ts" />
+/// <reference path="../../src/content/utils.ts" />
+/// <reference path="../../src/content/dom/message-adapters.ts" />
+/// <reference path="../../src/content/dom/thread-dom.ts" />
+/// <reference path="../../src/types/domain.d.ts" />
 
 type ApiMessagePayload = {
     id: string;

@@ -46,4 +46,21 @@ describe('tagalystStorage', () => {
         const result = await tagalystStorage.read(null as any);
         expect(result).toEqual({ key: 'val' });
     });
+
+    it('replaces everything, and deletes nothing when saving fails', async () => {
+        await tagalystStorage.write({ old: 1, both: 1 });
+        const set = chromeMock.storage.local.set;
+        (chromeMock as any).runtime = { lastError: null };
+        chromeMock.storage.local.set = (_items: any, cb: () => void) => {
+            (chromeMock as any).runtime.lastError = { message: 'quota' };
+            cb();
+            (chromeMock as any).runtime.lastError = null;
+        };
+        await expect(tagalystStorage.replace({ both: 2, next: 2 })).rejects.toThrow('quota');
+        chromeMock.storage.local.set = set;
+        delete (chromeMock as any).runtime;
+        expect(await tagalystStorage.readAll()).toEqual({ old: 1, both: 1 });
+        await tagalystStorage.replace({ both: 2, next: 2 });
+        expect(await tagalystStorage.readAll()).toEqual({ both: 2, next: 2 });
+    });
 });

@@ -1,5 +1,10 @@
 import { ThreadRenderService, TranscriptService, ThreadDom, FakeThreadAdapter } from '../test-exports';
 
+const fakeStorage = (values: Record<string, any>) => ({
+    readChat: async () => null,
+    valueOf: (_chat: any, adapter: any) => values[adapter.storageKey('thread')] || {},
+    relocate: async () => undefined,
+});
 const noop = () => { /* noop */ };
 
 describe('ThreadRenderService tag/metadata flow', () => {
@@ -21,15 +26,13 @@ describe('ThreadRenderService tag/metadata flow', () => {
             isMetaToolbarEnabled: () => false,
             isSearchEnabled: () => true,
         };
-        const storageService = {
-            read: async () => ({
+        const storageService = fakeStorage({
                 'thread:a': { tags: ['x', 'y'] },
                 'thread:b': { tags: ['y'] },
                 'thread:c': {},
-            }),
-        };
+        });
         const messageMetaRegistry = { clear: jest.fn(), update: jest.fn() };
-        const threadMetadataService = { updateLength: jest.fn(), updateChars: jest.fn(), read: jest.fn(async () => ({})) };
+        const threadMetadataService = { update: jest.fn(async () => ({})), read: jest.fn(async () => ({})) };
         const threadMetadataController = { render: jest.fn(), ensure: noop };
         const transcriptService = new TranscriptService(new ThreadDom(() => adapter));
         const focusService = new (global as any).FocusService(configService);
@@ -101,14 +104,12 @@ describe('ThreadRenderService tag/metadata flow', () => {
             isMetaToolbarEnabled: () => false,
             isSearchEnabled: () => true,
         };
-        const storageService = {
-            read: async () => ({
+        const storageService = fakeStorage({
                 'thread:a': { highlights: [{ start: 0, end: 2 }], note: 'note', starred: true },
                 'thread:b': {},
-            }),
-        };
+        });
         const messageMetaRegistry = { clear: jest.fn(), update: jest.fn() };
-        const threadMetadataService = { updateLength: jest.fn(), updateChars: jest.fn(), read: jest.fn(async () => ({})) };
+        const threadMetadataService = { update: jest.fn(async () => ({})), read: jest.fn(async () => ({})) };
         const threadMetadataController = { render: jest.fn(), ensure: noop };
         const transcriptService = new TranscriptService(new ThreadDom(() => adapter));
         const focusService = new (global as any).FocusService(configService);

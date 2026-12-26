@@ -1,15 +1,23 @@
 {
     "name": "Tagalyst 2",
-    "description": "ChatGPT content management and search, branch ruler nav",
-    "version": "0.7.0",
+    "description": "Library, marks, search and overview for chats in ChatGPT, Claude and Gemini",
+    "version": "0.8.9",
     "manifest_version": 3,
     "minimum_chrome_version": "114",
     "permissions": [
-        "storage"
+        "activeTab",
+        "alarms",
+        "scripting",
+        "storage",
+        "unlimitedStorage"
     ],
     "host_permissions": [
         "https://chat.openai.com/*",
         "https://chatgpt.com/*"
+    ],
+    "optional_host_permissions": [
+        "https://claude.ai/*",
+        "https://gemini.google.com/*"
     ],
     "content_scripts": [
         {
@@ -20,20 +28,26 @@
             "js": [
                 "content/shared/config.js",
                 "content/shared/storage.js",
+                "content/sites/hosts.js",
+                "content/shared/records.js",
                 "content/content/constants.js",
                 "content/content/utils.js",
                 "content/content/services/shadow-host.js",
+                "content/sites/page-model.js",
+                "content/sites/chatgpt.js",
+                "content/sites/claude.js",
+                "content/sites/gemini.js",
+                "content/sites/current.js",
                 "content/content/services/storage.js",
+                "content/content/services/chat-texts.js",
+                "content/content/services/known-chat.js",
+                "content/content/services/jump.js",
                 "content/content/services/render-scheduler.js",
                 "content/content/services/transcript.js",
                 "content/content/services/dom-watcher.js",
-                "content/content/adapters/registry.js",
-                "content/content/adapters/api-shim.js",
-                "content/content/adapters/fakes.js",
                 "content/content/services/thread-renderer.js",
                 "content/content/services/thread-metadata.js",
                 "content/shared/globals.js",
-                "content/content/services/page-classifier.js",
                 "content/content/services/config.js",
                 "content/content/state/message-meta.js",
                 "content/content/state/focus.js",
@@ -48,15 +62,21 @@
                 "content/content/controllers/thread-actions.js",
                 "content/content/controllers/toolbar.js",
                 "content/content/controllers/export.js",
+                "content/content/services/thread-index.js",
                 "content/content/dom/message-adapters.js",
                 "content/content/dom/thread-dom.js",
-                "content/content/dom/chatgpt-adapter.js",
                 "content/content/markdown.js",
                 "content/content/globals.js",
+                "content/content/services/page-report.js",
+                "content/content/services/page-health.js",
+                "content/content/services/appearance.js",
+                "content/content/services/ask.js",
+                "content/content/services/reading.js",
                 "content/content.js"
             ],
             "css": [
-                "content/content.css"
+                "content/content.css",
+                "content/sites.css"
             ],
             "run_at": "document_idle"
         }
@@ -67,10 +87,14 @@
         "128": "icons/icon128.png"
     },
     "action": {
-        "default_title": "ChatGPT DOM Tools"
+        "default_title": "Tagalyst 2",
+        "default_popup": "options/popup.html"
     },
-    "options_page": "options/options.html"
-    ,"web_accessible_resources": [
+    "background": {
+        "service_worker": "options/background.js"
+    },
+    "options_page": "options/options.html",
+    "web_accessible_resources": [
         {
             "resources": [
                 "content/keymap.yaml",
@@ -78,7 +102,9 @@
             ],
             "matches": [
                 "https://chat.openai.com/*",
-                "https://chatgpt.com/*"
+                "https://chatgpt.com/*",
+                "https://claude.ai/*",
+                "https://gemini.google.com/*"
             ]
         }
     ]

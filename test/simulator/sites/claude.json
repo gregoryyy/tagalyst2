@@ -1,0 +1,29 @@
+{
+  "origin": "https://claude.ai",
+  "path": "/chat/",
+  "newChat": "/new",
+  "title": "{chat} title - Claude",
+  "source": "Structure of a page saved in December 2026 with the extension. Text and ids are made up. How older messages are fetched is a guess.",
+  "main": {
+    "tag": "main",
+    "attributes": {
+      "id": "main-content",
+      "data-testid": "chat-column"
+    }
+  },
+  "scroller": {
+    "data-autoscroll-container": "true"
+  },
+  "reversed": false,
+  "content": {
+    "data-testid": "transcript-list",
+    "role": "feed"
+  },
+  "turn": {},
+  "keepsLast": 2,
+  "header": "<header data-testid=\"chat-header\"><h2><button data-action=\"rename\">{chat} title</button><button data-testid=\"chat-title-menu\" data-action=\"title\" aria-label=\"More options\">v</button></h2><button data-action=\"share\">Share</button></header>",
+  "list": "<nav aria-label=\"Navigation\"><ul><li><a href=\"/chat/{chat}\"><span>{chat} title</span></a></li><li><a href=\"/chat/other\"><span>other title</span></a></li></ul></nav>",
+  "composer": "<form><fieldset data-form=\"reply\"><div contenteditable=\"true\" role=\"textbox\" data-testid=\"chat-input\"></div></fieldset></form>",
+  "user": "<div data-testid=\"transcript-row\"><article data-transcript-row=\"true\" data-perf-row=\"human\" data-of=\"{id}\" data-message-position=\"{at}\" data-message-count=\"{of}\"><div data-cds=\"UserMessage\"><div data-testid=\"user-message\"><p class=\"whitespace-pre-wrap\">{text}</p></div></div><div>Mar 3 <button>Copy</button></div></article></div>",
+  "assistant": "<div data-testid=\"transcript-row\"><article data-transcript-row=\"true\" data-perf-row=\"assistant\" data-of=\"{id}\" data-message-position=\"{at}\" data-message-count=\"{of}\"><div data-cds=\"AssistantMessage\"><h3 class=\"sr-only\">Claude responded: river</h3><div data-testid=\"TurnStatus\">Looked at a few things</div><div data-reply-words=\"true\"><div class=\"standard-markdown\">{html}</div></div><div data-testid=\"TurnStatus\">Checked it</div><div data-reply-words=\"true\"><div class=\"standard-markdown\"><p>Second part.</p></div></div></div><div><button>Retry</button></div></article></div>"
+}

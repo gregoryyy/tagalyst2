@@ -3,7 +3,7 @@
 /**
  * Owns a single shadow root that hosts the body-mounted overlay UIs
  * (page controls, top panel, overview ruler, floating editors). Isolates
- * those UIs from the host page's CSS so ChatGPT redesigns don't bleed in.
+ * those UIs from the host page's CSS so its redesigns don't bleed in.
  *
  * Falls back to mounting in `document.body` when running outside an
  * extension context (tests, devtools harness).
@@ -13,6 +13,8 @@ class ShadowHostService {
     private root: ShadowRoot | null = null;
     private booted = false;
     private styleLoaded = false;
+    /** Called when the overlays have their looks, and with them their size. */
+    onStyled: () => void = () => undefined;
 
     /**
      * Idempotently creates the shadow host and adopts the extension stylesheet.
@@ -32,6 +34,10 @@ class ShadowHostService {
         host.style.cssText = 'position: fixed; top: 0; left: 0; width: 0; height: 0; pointer-events: none; z-index: 2147483646;';
         parent.appendChild(host);
         const root = host.attachShadow({ mode: 'open' });
+        // Keep typing in our fields from reaching the site's global key and paste handlers,
+        // which would see a plain div as the target and move focus to the composer.
+        ['keydown', 'keypress', 'keyup', 'paste', 'beforeinput', 'input'].forEach(type =>
+            root.addEventListener(type, evt => evt.stopPropagation()));
         this.host = host;
         this.root = root;
         this.loadStylesheet(runtime);
@@ -43,7 +49,7 @@ class ShadowHostService {
             const url = runtime.getURL('content/content.css');
             fetch(url)
                 .then(r => r.ok ? r.text() : Promise.reject(new Error(`HTTP ${r.status}`)))
-                .then(text => this.applyStylesheet(text))
+                .then(text => { this.applyStylesheet(text); this.onStyled(); })
                 .catch(err => console.error('[tagalyst] shadow stylesheet load failed', err));
         } catch (err) {
             console.error('[tagalyst] shadow boot', err);
@@ -66,6 +72,11 @@ class ShadowHostService {
         } catch (err) {
             console.error('[tagalyst] shadow stylesheet apply', err);
         }
+    }
+
+    /** Moves the panels below the site's own buttons at the top right. */
+    setLowPanels(low: boolean) {
+        this.host?.toggleAttribute('data-low-panels', low);
     }
 
     /**

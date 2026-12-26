@@ -1,5 +1,10 @@
 import { ThreadRenderService, TranscriptService, ThreadDom, FakeThreadAdapter, FocusService } from '../test-exports';
 
+const fakeStorage = (values: Record<string, any>) => ({
+    readChat: async () => null,
+    valueOf: (_chat: any, adapter: any) => values[adapter.storageKey('thread')] || {},
+    relocate: async () => undefined,
+});
 const noop = () => { /* noop */ };
 
 describe('ThreadRenderService search highlights', () => {
@@ -26,9 +31,9 @@ describe('ThreadRenderService search highlights', () => {
         const highlightController = { resetAll: jest.fn() };
         const overviewRulerController = { setExpandable: jest.fn(), update: jest.fn(), reset: jest.fn() };
         const topPanelController = { updateTagList: jest.fn(), updateSearchResultCount: jest.fn() };
-        const storageService = { read: async () => ({}) };
+        const storageService = fakeStorage({});
         const messageMetaRegistry = { clear: jest.fn(), update: jest.fn(), getStore: () => new Map(), resolveAdapter: () => null };
-        const threadMetadataService = { updateLength: jest.fn(), updateChars: jest.fn(), read: jest.fn(async () => ({})) };
+        const threadMetadataService = { update: jest.fn(async () => ({})), read: jest.fn(async () => ({})) };
         const threadMetadataController = { render: jest.fn(), ensure: noop };
         const adapter = new FakeThreadAdapter([
             { id: 'a', role: 'user', text: 'Q1 text' },

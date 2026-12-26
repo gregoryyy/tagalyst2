@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Tagalyst Library</title>
+    <link rel="stylesheet" href="vendor/katex.min.css" />
+    <link rel="stylesheet" href="library.css" />
+</head>
+<body>
+    <header>
+        <h1>Library</h1>
+        <nav aria-label="Views">
+            <button id="search-start" type="button" aria-current="page" title="Find words in your saved chats">Search</button>
+            <button id="ask-start" type="button" title="Put a question to ChatGPT, Claude or Gemini, with excerpts from your chats">Ask AI</button>
+            <button id="chats-start" type="button" title="Which chats can be searched, and how to add more">Index</button>
+            <button id="documents" type="button" title="Put the messages with one label together">Documents</button>
+        </nav>
+        <button id="settings" type="button">Settings</button>
+    </header>
+    <div class="columns">
+        <aside>
+            <div id="facets" role="group" aria-label="Filters"></div>
+        </aside>
+        <main>
+            <p id="status" role="alert"></p>
+            <section id="ask" aria-label="Question" hidden>
+                <label for="ask-question">1. Your question</label>
+                <textarea id="ask-question" rows="3" placeholder="In your own words"></textarea>
+                <h2>2. Ask in a new chat</h2>
+                <div class="ask-bar">
+                    <select id="ask-site" aria-label="Site"></select>
+                    <button id="ask-open" type="button"></button>
+                    <button id="ask-copy" type="button" disabled>Copy instead</button>
+                </div>
+                <p id="ask-note"></p>
+                <p id="ask-status" role="status"></p>
+                <h2 id="ask-with">What goes along from your library</h2>
+                <p class="ask-hint">These are not answers. They are excerpts from your saved chats that have words of the question, for the AI to answer from. Uncheck what it should not get.</p>
+                <div class="ask-bar">
+                    <label>Amount <select id="ask-size">
+                        <option value="8000">Small</option>
+                        <option value="20000" selected>Medium</option>
+                        <option value="50000">Large</option>
+                    </select></label>
+                </div>
+                <label class="ask-chats"><input type="checkbox" id="ask-chats" checked><span id="ask-chats-label"></span></label>
+                <p id="ask-count"></p>
+                <div id="ask-sources"></div>
+            </section>
+            <section id="chats" aria-label="Index" hidden>
+                <h2>What Tagalyst knows</h2>
+                <p>The index holds the text and the layout of your chats, on this computer only. Search and Ask AI know what is in it and nothing else. A chat gets in when you open it, or all at once here:</p>
+                <table id="index-sites">
+                    <thead><tr><th>Site</th><th>In the index</th><th>In part</th><th>Only the title</th><th></th></tr></thead>
+                    <tbody></tbody>
+                </table>
+                <p id="read-status" role="status">Indexing finds all chats the site lists and opens them one after the other in a window of its own, with a pause between them. Leave a part of that window visible.</p>
+                <section id="sources" aria-label="Files">
+                    <button id="add-history" type="button" title="The ZIP file from ChatGPT: Settings, Data controls, Export data">Add ChatGPT history…</button>
+                    <button id="folder" type="button">Keep a copy in a folder…</button>
+                    <button id="forget-folder" type="button" hidden>Stop copying</button>
+                    <p id="history-status" role="status"></p>
+                    <p id="folder-status" role="status"></p>
+                    <input type="file" id="history-file" accept=".zip,.json" multiple hidden>
+                </section>
+                <h2>All chats</h2>
+                <p id="chats-summary" role="status">Counting…</p>
+                <div class="chats-table"><table>
+                    <thead><tr id="chats-head"></tr></thead>
+                    <tbody id="chats-body"></tbody>
+                </table></div>
+                <button id="chats-more" type="button" hidden>Show more</button>
+            </section>
+            <div id="found">
+                <div class="search-bar">
+                    <input type="search" id="query" placeholder="Search the text of your chats" aria-label="Search all chats" autocomplete="off">
+                    <select id="sort" aria-label="Order">
+                        <option value="relevance">Best match</option>
+                        <option value="newest">Newest</option>
+                    </select>
+                    <button id="copy" type="button" title="Copy all results with their full text">Copy as Markdown</button>
+                </div>
+                <p id="scope"><span id="scope-text"></span> <button id="scope-more" type="button">Add more chats</button></p>
+                <p id="folder-paused" hidden><span></span> <button type="button">Go to it</button></p>
+                <p id="count" role="status">Loading…</p>
+                <p id="empty" hidden></p>
+                <div id="results"></div>
+                <button id="more" type="button" hidden>Show more</button>
+            </div>
+        </main>
+    </div>
+    <section id="document" hidden>
+        <div class="document-bar">
+            <button id="document-close" type="button">Back to search</button>
+            <label>Label <select id="document-label"></select></label>
+            <button id="document-copy" type="button">Copy as Markdown</button>
+            <button id="document-save" type="button">Save as file</button>
+            <button id="document-print" type="button">Print or PDF</button>
+        </div>
+        <p id="document-status" role="status"></p>
+        <input id="document-title" aria-label="Title of the document">
+        <div id="document-messages"></div>
+    </section>
+    <script src="vendor/markdown-it.min.js"></script>
+    <script src="vendor/katex.min.js"></script>
+    <script src="shared/config.js"></script>
+    <script src="shared/storage.js"></script>
+    <script src="sites/hosts.js"></script>
+    <script src="shared/records.js"></script>
+    <script src="shared/snippets.js"></script>
+    <script src="worker/text-store.js"></script>
+    <script src="library/documents.js"></script>
+    <script src="library/ranking.js"></script>
+    <script src="library/facets.js"></script>
+    <script src="library/search.js"></script>
+    <script src="library/markdown-view.js"></script>
+    <script src="sites/history-formats.js"></script>
+    <script src="library/zip.js"></script>
+    <script src="library/history-import.js"></script>
+    <script src="library/folder.js"></script>
+    <script src="library/sources.js"></script>
+    <script src="library/document-view.js"></script>
+    <script src="library/ask.js"></script>
+    <script src="library/ask-view.js"></script>
+    <script src="library/statistics.js"></script>
+    <script src="library/chats-view.js"></script>
+    <script src="worker/reader.js"></script>
+    <script src="library/reading-view.js"></script>
+    <script src="library/library.js"></script>
+</body>
+</html>

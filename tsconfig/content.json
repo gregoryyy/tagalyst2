@@ -8,9 +8,11 @@
     "tsBuildInfoFile": "../.tsbuild/content.tsbuildinfo",
     "composite": true
   },
+  "exclude": ["../src/sites/history-formats.ts"],
   "include": [
     "../src/content.ts",
     "../src/content/**/*.ts",
+    "../src/sites/**/*.ts",
     "../src/shared/**/*.ts",
     "../src/types/**/*.d.ts"
   ]

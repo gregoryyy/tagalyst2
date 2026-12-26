@@ -17,6 +17,10 @@ const chrome = {
                 Object.assign(memoryStore, items);
                 cb();
             },
+            remove: (keys: string[] | string, cb: () => void) => {
+                [keys].flat().forEach(k => delete memoryStore[k]);
+                cb();
+            },
             clear: (cb: () => void) => {
                 Object.keys(memoryStore).forEach(k => delete memoryStore[k]);
                 cb();

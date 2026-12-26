@@ -2,7 +2,7 @@ export {};
 
 declare global {
     /**
-     * Basic summary of a message block within the ChatGPT transcript.
+     * Basic summary of a message block within the transcript.
      */
     interface MessageAdapter {
         readonly key: string;
@@ -20,6 +20,7 @@ declare global {
         readonly index: number;
         readonly query: MessageAdapter | null;
         readonly response: MessageAdapter | null;
+        readonly responses: MessageAdapter[];
         getMessages(): MessageAdapter[];
     }
 
@@ -38,15 +39,6 @@ declare global {
         disconnect(): void;
     }
 
-    interface ToolbarController {
-        mount(): void;
-        unmount(): void;
-        jumpFocus(delta: number): void;
-        collapseAll(state: boolean): void;
-        collapseByFocus(target: 'in' | 'out', collapseState: boolean): void;
-        exportMarkdown(focusOnly: boolean): void;
-    }
-
     interface PageControls {
         root: HTMLElement;
         focusPrev: HTMLButtonElement | null;
@@ -54,32 +46,5 @@ declare global {
         collapseNonFocus: HTMLButtonElement | null;
         expandFocus: HTMLButtonElement | null;
         exportFocus: HTMLButtonElement | null;
-    }
-
-    interface EditorController {
-        openTagEditor(message: MessageAdapter): Promise<void>;
-        openNoteEditor(message: MessageAdapter): Promise<void>;
-        closeEditors(): void;
-    }
-
-    interface StorageService {
-        get<T = unknown>(keys: string[]): Promise<Record<string, T>>;
-        set<T = unknown>(items: Record<string, T>): Promise<void>;
-        clear(): Promise<void>;
-    }
-
-    interface ConfigState {
-        searchEnabled: boolean;
-        tagsEnabled: boolean;
-        metaToolbarEnabled?: boolean;
-        sidebarLabelsEnabled?: boolean;
-        navToolbarEnabled?: boolean;
-        [key: string]: unknown;
-    }
-
-    interface ConfigService {
-        load(): Promise<ConfigState>;
-        update(next: Partial<ConfigState>): Promise<ConfigState>;
-        subscribe(listener: (state: ConfigState) => void): () => void;
     }
 }

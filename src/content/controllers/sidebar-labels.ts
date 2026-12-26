@@ -1,159 +1,132 @@
+/// <reference path="../../sites/current.ts" />
 /// <reference path="../services/thread-metadata.ts" />
 /// <reference path="../services/config.ts" />
 /// <reference path="../utils.ts" />
 
 /**
- * Injects badges (star/tags/size) into ChatGPT sidebar conversation list items.
+ * Injects badges (star/tags/note/size) into the site's chat list.
+ * Also the base for other chat lists: subclasses say which list and how a badge looks.
  */
 class SidebarLabelController {
+    protected readonly marker: string = 'labels';
+    private root: Element | null = null;
     private observer: MutationObserver | null = null;
-    private visibilityHandler: (() => void) | null = null;
-    private retryTimer: number | null = null;
-    private waitObserver: MutationObserver | null = null;
-    private readonly retryDelayMs = 250;
-    private readonly debugFlag = '__tagalystDebugSidebar';
-    private isDebugEnabled() { return (globalThis as any)[this.debugFlag] === true; }
-    private log(label: string, data?: Record<string, unknown>) {
-        if (!this.isDebugEnabled()) return;
-        const payload = data ? ['[tagalyst][sidebar]', label, data] : ['[tagalyst][sidebar]', label];
-        // eslint-disable-next-line no-console
-        console.info(...payload);
-    }
+    private active = false;
+    /** Bumped on stop, so that reads still in flight don't add badges afterwards. */
+    private epoch = 0;
+    private readonly onVisible = () => { if (document.visibilityState === 'visible') this.refresh(); };
 
     constructor(private readonly metadata: ThreadMetadataService, private readonly config: ConfigService) { }
 
     start() {
-        this.stop(); // prevent duplicate observers/handlers
         if (!this.config.isSidebarLabelsEnabled()) {
+            this.stop();
             return;
         }
-        const nav = document.querySelector('nav');
-        if (!nav) {
-            this.log('start:wait');
-            this.scheduleRetry();
-            this.waitForNav();
+        const root = this.findList()?.root || null;
+        if (root && root === this.root) {
+            this.refresh();
             return;
         }
-        this.log('start', { hasNav: !!nav });
-        this.renderAll(nav);
-        this.observe(nav);
+        this.stop();
+        this.active = true;
+        if (!root) return; // checkHealth tries again
+        this.root = root;
+        this.observer = new MutationObserver(records => {
+            if (records.some(Utils.mutationTouchesExternal)) this.refreshSoon();
+        });
+        this.observer.observe(root, { childList: true, subtree: true });
+        document.addEventListener('visibilitychange', this.onVisible);
+        this.refresh();
     }
 
     stop() {
+        this.epoch += 1;
+        this.root = null;
         this.observer?.disconnect();
         this.observer = null;
-        this.waitObserver?.disconnect();
-        this.waitObserver = null;
-        if (this.visibilityHandler) {
-            document.removeEventListener('visibilitychange', this.visibilityHandler);
-            this.visibilityHandler = null;
-        }
-        if (this.retryTimer) {
-            clearTimeout(this.retryTimer);
-            this.retryTimer = null;
-        }
-        document.querySelectorAll('[data-ext="labels"]').forEach(el => el.remove());
-        this.log('stop');
+        this.active = false;
+        document.removeEventListener('visibilitychange', this.onVisible);
+        document.querySelectorAll(`[data-ext="${this.marker}"]`).forEach(el => el.remove());
     }
 
-    private observe(nav: Element) {
-        this.observer = new MutationObserver(Utils.debounce((records: MutationRecord[]) => {
-            // Ignore mutations caused by our own injected nodes.
-            const external = records.some(rec => {
-                if (!Utils.isExtensionNode(rec.target)) return true;
-                for (const n of Array.from(rec.addedNodes)) if (!Utils.isExtensionNode(n)) return true;
-                for (const n of Array.from(rec.removedNodes)) if (!Utils.isExtensionNode(n)) return true;
-                return false;
-            });
-            if (!external) return;
-            this.log('mutations');
-            this.renderAll(nav);
-        }, 150));
-        this.observer.observe(nav, { childList: true, subtree: true });
-        this.visibilityHandler = () => {
-            if (document.visibilityState === 'visible') this.renderAll(nav);
-        };
-        document.addEventListener('visibilitychange', this.visibilityHandler);
+    /** Call regularly: attaches once the list is there, and again when the site has replaced it. */
+    checkHealth() {
+        if (this.active && (!this.root?.isConnected || this.findList()?.root !== this.root)) this.start();
     }
 
-    private async renderAll(nav: Element) {
-        const anchors = Array.from(nav.querySelectorAll<HTMLAnchorElement>('a[href*="/c/"]'));
-        await Promise.all(anchors.map(anchor => this.renderItem(anchor)));
+    /** Redraws badges from storage; does nothing while stopped. */
+    refresh() {
+        if (this.root) this.renderAll(this.root);
     }
 
-    private async renderItem(link: HTMLAnchorElement) {
-        if (!link || !link.href) return;
-        const threadIdMatch = link.href.match(/\/c\/([^/?#]+)/);
-        if (!threadIdMatch || !threadIdMatch[1]) return;
-        const threadId = threadIdMatch[1];
-        const meta = await this.metadata.read(threadId);
-
-        // Remove stray duplicates before injecting.
-        const existing = link.querySelectorAll<HTMLElement>('[data-ext="labels"]');
-        if (existing.length > 1) {
-            existing.forEach((node, idx) => { if (idx > 0) node.remove(); });
-        }
-        let badge = link.querySelector<HTMLElement>('[data-ext="labels"]');
-        if (!badge) {
-            badge = document.createElement('span');
-            badge.dataset.ext = 'labels';
-            Utils.markExtNode(badge);
-            badge.style.marginLeft = '6px';
-            badge.style.display = 'inline-flex';
-            badge.style.alignItems = 'center';
-            badge.style.gap = '6px';
-            badge.style.fontSize = '12px';
-            badge.style.color = '#444';
-            link.appendChild(badge);
-        } else {
-            badge.innerHTML = '';
-        }
-
-        if (meta.starred) {
-            const star = document.createElement('span');
-            star.textContent = '★';
-            star.style.color = '#e3a008';
-            badge.appendChild(star);
-        }
-
-        if (meta.tags?.length) {
-            const tags = document.createElement('span');
-            tags.textContent = meta.tags.join(', ');
-            badge.appendChild(tags);
-        }
-
-        if (meta.note) {
-            const note = document.createElement('span');
-            note.textContent = '📝';
-            badge.appendChild(note);
-        }
-
-        if (typeof meta.length === 'number' && meta.length > 0) {
-            const length = document.createElement('span');
-            length.textContent = `(${meta.length})`;
-            badge.appendChild(length);
-        }
+    protected findList(): ChatList | null {
+        return sitePage.chatList();
     }
 
-    private scheduleRetry() {
-        if (this.retryTimer) return;
-        this.retryTimer = window.setTimeout(() => {
-            this.retryTimer = null;
-            this.start();
-        }, this.retryDelayMs);
-    }
-
-    private waitForNav() {
-        if (this.waitObserver) return;
-        const root = document.body || document.documentElement;
-        if (!root) return;
-        this.waitObserver = new MutationObserver(() => {
-            if (!document.querySelector('nav')) return;
-            this.waitObserver?.disconnect();
-            this.waitObserver = null;
-            this.start();
+    /** If rows don't say which chat they are, go by the title; ambiguous titles get no badge. */
+    private async renderByTitle(root: Element) {
+        const epoch = this.epoch;
+        const chats = await this.metadata.byTitle();
+        if (epoch !== this.epoch) return;
+        const rows = new Map<string, HTMLElement[]>();
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+            const parent = walker.currentNode.parentElement;
+            const title = walker.currentNode.nodeValue?.trim() || '';
+            if (!parent || !chats.has(title) || Utils.isExtensionNode(parent)) continue;
+            rows.set(title, [...(rows.get(title) || []), parent]);
+        }
+        const current = new Set<Element>();
+        rows.forEach((found, title) => {
+            if (found.length !== 1) return;
+            this.putBadge(found[0], chats.get(title)!);
+            current.add(found[0]);
         });
-        this.waitObserver.observe(root, { childList: true, subtree: true });
+        // The site reuses rows for other chats.
+        root.querySelectorAll(`[data-ext="${this.marker}"]`).forEach(badge => {
+            if (!current.has(badge.parentElement!)) badge.remove();
+        });
+    }
+
+    protected renderBadge(badge: HTMLElement, meta: ThreadMetadata) {
+        badge.style.cssText = 'margin-left:6px;display:inline-flex;align-items:center;gap:6px;font-size:12px;opacity:.75;';
+        const add = (text: string, color?: string) => {
+            const span = document.createElement('span');
+            span.textContent = text;
+            if (color) span.style.color = color;
+            badge.appendChild(span);
+        };
+        if (meta.starred) add('★', '#e3a008');
+        if (meta.tags?.length) add(meta.tags.join(', '));
+        if (meta.note) add('📝');
+        if (meta.length) add(`(${meta.length})`);
+    }
+
+    private readonly refreshSoon = Utils.debounce(() => this.refresh(), 150);
+
+    private async renderAll(root: Element) {
+        const list = this.findList();
+        if (!list) return;
+        if (!list.rows) return this.renderByTitle(root);
+        await Promise.all(list.rows.map(row => this.renderItem(row)));
+    }
+
+    private async renderItem({ el: link, chatId }: ChatRow) {
+        const epoch = this.epoch;
+        const meta = await this.metadata.read(chatId);
+        if (epoch === this.epoch) this.putBadge(link, meta);
+    }
+
+    private putBadge(link: HTMLElement, meta: ThreadMetadata) {
+        const badge = document.createElement('span');
+        badge.dataset.ext = this.marker;
+        Utils.markExtNode(badge);
+        this.renderBadge(badge, meta);
+        const existing = Array.from(link.querySelectorAll<HTMLElement>(`[data-ext="${this.marker}"]`));
+        if (existing.length === 1 && existing[0].isEqualNode(badge)) return;
+        existing.forEach(node => node.remove());
+        if (badge.childNodes.length) link.appendChild(badge);
     }
 }
 

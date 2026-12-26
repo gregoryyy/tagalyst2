@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { TextDecoder, TextEncoder } from 'util';
-import { ChatGptThreadAdapter, ThreadDom, TranscriptService } from '../test-exports';
+import { ThreadDom, TranscriptService } from '../test-exports';
 
 if (!(global as any).TextEncoder) (global as any).TextEncoder = TextEncoder;
 if (!(global as any).TextDecoder) (global as any).TextDecoder = TextDecoder;
@@ -34,6 +34,8 @@ function loadThreadFixture() {
     (global as any).document = window.document;
     (global as any).HTMLElement = window.HTMLElement;
     (global as any).Node = window.Node;
+    (global as any).Element = window.Element;
+    (global as any).NodeFilter = window.NodeFilter;
     (global as any).MutationObserver = window.MutationObserver;
     (global as any).getComputedStyle = window.getComputedStyle.bind(window);
     return dom;
@@ -42,11 +44,10 @@ function loadThreadFixture() {
 describe('TranscriptService', () => {
     it('normalizes messages and pairs from the fixture', () => {
         const dom = loadThreadFixture();
-        const adapter = new ChatGptThreadAdapter();
-        const threadDom = new ThreadDom(() => adapter);
+        const threadDom = new ThreadDom();
         const transcriptService = new TranscriptService(threadDom);
         const container = dom.window.document.querySelector('main') as HTMLElement;
-        const snapshot = transcriptService.buildTranscript(container, adapter);
+        const snapshot = transcriptService.buildTranscript(container, null);
         expect(snapshot.messages.map(m => m.id)).toEqual([
             USER_IDS[0], ASSISTANT_IDS[0],
             USER_IDS[1], ASSISTANT_IDS[1],

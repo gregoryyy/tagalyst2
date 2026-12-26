@@ -10,7 +10,13 @@
   },
   "include": [
     "../src/options.ts",
+    "../src/popup.ts",
+    "../src/background.ts",
     "../src/shared/**/*.ts",
+    "../src/sites/hosts.ts",
+    "../src/sites/history-formats.ts",
+    "../src/worker/**/*.ts",
+    "../src/library/**/*.ts",
     "../src/types/**/*.d.ts"
   ]
 }

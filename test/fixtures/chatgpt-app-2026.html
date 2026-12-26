@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<!--
+  Synthetic stand-in for ChatGPT's page structure since autumn 2026, reconstructed from public
+  bug reports of other extensions and NOT from the live site: messages keyed by
+  data-chatgpt-search-unit-key, no data-message-author-role, a column-reverse scroller that only
+  keeps turns near the viewport mounted, and a header that is rendered late and again.
+  Query: ?n=<turns>.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8"><title>ChatGPT</title>
+<style>
+  html, body { margin: 0; height: 100%; font: 16px/1.5 sans-serif; }
+  #app { display: flex; height: 100%; }
+  nav { width: 240px; } nav a { display: block; }
+  .shell { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  header { min-height: 52px; display: flex; }
+  main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  [data-app-action-timeline-scroll] { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column-reverse; }
+  .turn { padding: 0 80px; box-sizing: border-box; overflow: hidden; }
+  [data-user-message-bubble] { white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<div id="app">
+  <nav aria-label="Tools"><a href="/">New chat</a></nav>
+  <nav aria-label="History"></nav>
+  <div class="shell"><div class="top"></div><main></main></div>
+</div>
+<script>
+  const n = Number(new URLSearchParams(location.search).get('n') || 400);
+  const uuid = (i, role) => `00000000-0000-4000-8000-${role === 'user' ? 1 : 2}${String(i).padStart(11, '0')}`;
+  const heights = Array.from({ length: n }, (_, i) => 320 + (i * 97) % 500);
+  const tops = heights.reduce((acc, h) => [...acc, acc[acc.length - 1] + h], [0]);
+  const turn = i => {
+    const el = document.createElement('div');
+    el.className = 'turn';
+    el.dataset.turnKey = `turn-${i + 1}`;
+    el.style.height = `${heights[i]}px`;
+    el.innerHTML = `<div data-chatgpt-search-unit-key="turn-${i + 1}:user" data-chatgpt-search-message-ids="${uuid(i + 1, 'user')}">
+        <h5>You said:</h5><div data-user-message-bubble="true"></div></div>
+      <div data-chatgpt-search-unit-key="turn-${i + 1}:assistant"><h5>ChatGPT said:</h5>
+        <div data-markdown-text-style="assistant-message" data-chatgpt-selection-message-id="${uuid(i + 1, 'assistant')}">
+          <h1>Heading ${i + 1}</h1><p>Answer ${i + 1}</p></div></div>`;
+    el.querySelector('[data-user-message-bubble]').textContent = `Question ${i + 1}\n  indented`;
+    return el;
+  };
+  const renderHeader = () => {
+    document.querySelector('.top').innerHTML = '<header><div><button aria-label="Model selector">Model</button></div></header>';
+  };
+  setTimeout(() => {
+    document.querySelector('main').innerHTML = '<div data-app-action-timeline-scroll><div class="content"></div></div>' +
+      '<form><div id="prompt-textarea" contenteditable="true"></div></form>';
+    const scroller = document.querySelector('[data-app-action-timeline-scroll]');
+    const content = scroller.querySelector('.content');
+    content.style.flexShrink = 0;
+    const above = document.createElement('div');
+    const below = document.createElement('div');
+    content.append(above, below);
+    const mounted = new Map();
+    const render = () => {
+      const top = scroller.scrollHeight - scroller.clientHeight + scroller.scrollTop;
+      const from = top - 600, to = top + scroller.clientHeight + 600;
+      const want = heights.map((_, i) => i).filter(i => tops[i + 1] > from && tops[i] < to);
+      mounted.forEach((el, i) => { if (!want.includes(i)) { el.remove(); mounted.delete(i); } });
+      let prev = above;
+      want.forEach(i => {
+        if (!mounted.has(i)) { const el = turn(i); mounted.set(i, el); prev.after(el); }
+        prev = mounted.get(i);
+      });
+      above.style.height = `${tops[want[0]]}px`;
+      below.style.height = `${tops[n] - tops[want[want.length - 1] + 1]}px`;
+    };
+    below.style.height = `${tops[n]}px`;
+    render();
+    scroller.addEventListener('scroll', render);
+  }, 200);
+  // ?nolinks: chats in the sidebar are plain elements, as reported since autumn 2026.
+  const nolinks = new URLSearchParams(location.search).has('nolinks');
+  setTimeout(() => {
+    if (nolinks) document.title = 'virtual title';
+    document.querySelector('nav[aria-label="History"]').innerHTML = nolinks
+      ? '<div><div>virtual title</div></div><div><div>twin</div></div><div><div>other chat title</div></div>'
+      : '<a href="/c/virtual">virtual title</a>';
+  }, 700);
+  setTimeout(renderHeader, 900);
+  setTimeout(renderHeader, 1600);
+</script>
+</body>
+</html>

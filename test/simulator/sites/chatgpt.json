@@ -1,0 +1,23 @@
+{
+  "origin": "https://chatgpt.com",
+  "path": "/c/",
+  "newChat": "/",
+  "source": "Structure of a page saved in December 2026 with the extension. Text and ids are made up.",
+  "scroller": {
+    "data-app-action-timeline-scroll": "",
+    "class": "thread-scroll-container"
+  },
+  "reversed": false,
+  "content": {
+    "data-chatgpt-conversation-selection-target": "{chat}"
+  },
+  "turn": {
+    "data-virtualized-turn": ""
+  },
+  "below": "data-virtualized-turns-below",
+  "header": "<header><nav aria-label=\"Breadcrumb\"><button aria-label=\"Project actions\">P</button><span aria-current=\"page\"><button data-chat-title-menu=\"true\">{chat} title</button></span></nav><button data-chat-share-button=\"true\" aria-label=\"Share\">Share</button></header>",
+  "list": "<nav aria-label=\"Chat history\"><a href=\"/c/{chat}\"><span data-thread-title=\"true\">{chat} title</span></a><a href=\"/c/other\"><span data-thread-title=\"true\">other title</span></a></nav>",
+  "composer": "<form data-composer-placement=\"thread\"><div class=\"ProseMirror\" contenteditable=\"true\"></div></form>",
+  "user": "<div data-turn-key=\"{turn}\"><div data-transcript-key=\"user-message-{turn}\"><h4 class=\"sr-only\" data-conversation-role=\"user\">You said:</h4><div data-chatgpt-search-unit-key=\"{turn}:0:user\" data-chatgpt-search-message-ids=\"{id}\"><div data-user-message-bubble=\"true\">{text}</div></div></div>",
+  "assistant": "<div data-transcript-key=\"group-{turn}\">Thought for 3 s</div><div data-transcript-key=\"{id}\"><div data-chatgpt-search-unit-key=\"{turn}:2:assistant\" data-chatgpt-search-message-ids=\"{id}\"><h4 class=\"sr-only\" data-conversation-role=\"assistant\">ChatGPT said:</h4><div data-chatgpt-selection-message-id=\"{id}\"><div data-markdown-text-style=\"assistant-message\">{html}</div></div></div></div></div>"
+}

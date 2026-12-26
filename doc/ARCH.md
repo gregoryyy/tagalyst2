@@ -1,15 +1,23 @@
 # Tagalyst 2 Architecture
 
-This document tracks the ongoing refactor from a large procedural content script into composable services that isolate ChatGPT-specific DOM details and keep extension behavior stable as the site evolves.
+Tagalyst has three parts: a content script with the tools on the pages of ChatGPT, Claude and Gemini, a service worker that alone writes to storage, and a library page over the chats of all sites. The content script is the same on every site; what differs between them is in `src/sites/` only.
 
 ## Current Shape
 
 ```
-BootstrapOrchestrator
+PageController (content.ts: one mount, one unmount)
  ├─ RenderScheduler (debounced refresh loop)
- ├─ ThreadDom + ChatGptThreadAdapter (discovery + fallback heuristics)
- ├─ StorageService / ConfigService (chrome.storage glue)
+ ├─ PageModel (src/sites: what the site's page looks like)
+ ├─ PageHealthService + PageReport (icon, popup, reports)
+ ├─ ThreadDom (scroll container, pairs)
+ ├─ StorageService (reads chats, sends changes to the worker) / ConfigService
+ ├─ JumpService (scrolls to a message chosen in the library)
+ ├─ AskService (puts a question from the library into a new chat's message field)
+ ├─ ReadingService (the page's part of reading chats one by one)
+ ├─ ChatTextService (hands texts of the open chat to the worker)
  ├─ ThreadMetadataService + ThreadMetadataController (thread header toolbar)
+ ├─ ThreadIndex (all messages seen, also unloaded ones)
+ ├─ KnownChatService (adds the part of the chat that only the library has)
  ├─ MessageMetaRegistry (per-message cache shared by services)
  ├─ FocusService + FocusController (state machine + UI syncing)
  ├─ TopPanelController (Search/Tags panels)
@@ -20,20 +28,40 @@ BootstrapOrchestrator
  ├─ OverviewRulerController (conversation minimap + viewport sync)
  ├─ SidebarLabelController (labels in chat sidebar)
  └─ ProjectListLabelController (labels in project lists)
+
+Service worker (background.ts: optional sites, icon, opening chats)
+ ├─ TagalystStore (the only writer: chats, marks, conversion, import)
+ │   └─ TextStore (IndexedDB)
+ └─ ChatReader (opens a site's chats one by one)
+
+Library page (library/library.ts)
+ ├─ LibraryDocs / LibrarySearch / facets (one list over all sites, search, filters)
+ ├─ AskView, ChatsView, DocumentView (questions, statistics, documents by tag)
+ └─ LibrarySources, ReadingView (history import, copy in a folder, reading chats)
 ```
 
 ## Build & Globals
 - TypeScript, no bundler; `npm run build` runs `tsc -b` to emit 1:1 JS/CSS into `content/` and `options/`.
 - Globals come from script files (`src/shared/config.ts`, `src/shared/storage.ts`, `src/types/globals.d.ts`) and triple-slash references rather than ES modules; content code is classic script style.
-- Ambient constants include `TAGALYST_DEFAULT_CONFIG`/`TAGALYST_CONFIG_STORAGE_KEY`, `tagalystStorage`, `EXT_ATTR`, and the `Utils` namespace. Runtime helpers such as `ThreadMetadataService` and `deriveThreadId` are attached to `globalThis`.
+- Ambient constants include `TAGALYST_DEFAULT_CONFIG`/`TAGALYST_CONFIG_STORAGE_KEY`, `tagalystStorage`, `EXT_ATTR`, and the `Utils` namespace. Runtime helpers such as `ThreadMetadataService` and `sitePage` are attached to `globalThis`.
+
+### Page layer
+- `src/sites/` holds everything that is specific to a site: hosts, addresses, selectors, page structures. The rest uses `sitePage`. A test enforces this. See [SITES.md](SITES.md).
+- `PageHealthService` turns what `PageModel.health()` finds into sentences. `src/background.ts` shows them on the icon, `src/popup.ts` in the popup.
 
 ### ThreadDom, Adapters, and Scheduler
-- `ChatGptThreadAdapter` still owns MutationObserver wiring and produces `MessageAdapter` / `PairAdapter` instances, but `ThreadDom` now provides the shared fallback heuristics (enumerating messages, building pairs, finding navigation nodes). Controllers never touch `default*` helpers directly anymore.
+- `ThreadDom` finds the scroll container around them and groups them into pairs: a user message starts a pair, everything up to the next one answers it.
+- `DomMessageAdapter.for(el)` caches the text of a message until `DomWatcher` reports a change inside it.
 - `RenderScheduler` replaces the ad-hoc `requestRefresh` globals. It stores the active async render callback and coalesces `requestAnimationFrame` ticks so config changes, MutationObserver events, and focus toggles all reuse the same queueing mechanism.
 
+### ThreadIndex
+- The sites keep only a part of a long chat in the page: the messages near the viewport, in Claude also the last ones. Each render merges them into the index, which keeps order, text, stored values and last position of the rest, without holding on to their elements.
+- `complete` is false while the start of the chat or a part in between has not been seen. Numbers and exact counts depend on it.
+- `ScrollSpace` hides whether the scroller runs forward or, as in the 2026 structure, in reverse with negative `scrollTop`.
+
 ### StorageService + ConfigService
-- Storage access continues to flow through `StorageService.read`/`write` and the `readMessage` / `writeMessage` helpers so every caller uses adapter-derived keys.
-- `ConfigService` now receives the scheduler instance. Whenever it applies an update it (a) enforces feature invariants (clearing search/tags when disabled), (b) notifies listeners, (c) asks `FocusController` to re-evaluate modes, and (d) schedules a render. There are no remaining free functions such as `isSearchEnabled`; everything goes through this service.
+- `StorageService` reads chat records directly and sends changes to the service worker. `readMessage` remembers what it returned, `writeMessage` sends only what differs from it. The format is in [STORAGE.md](STORAGE.md).
+- `ConfigService` notifies listeners of an update and schedules a render. The listener in `content.ts` clears search and tags when they are disabled and shows or removes each surface.
 
 ### MessageMetaRegistry
 - Replaces the old `messageState` Map with a typed registry that can `ensure`, `update`, `resolveAdapter`, and garbage-collect metadata per DOM element. Controllers/services no longer need to remember how metadata is stored; they call registry helpers instead.
@@ -56,51 +84,44 @@ BootstrapOrchestrator
 - Exposes a selection palette (Highlight / Annotate / Remove) that appears only when the user selects text inside a single message. Hover tooltips reuse stored annotations, and highlight IDs feed into the overview ruler so marked regions show up in the minimap.
 
 ### OverviewRulerController
-- Renders the left-hand “overview ruler,” a slim scrollbar-like track that mirrors the entire thread. It lays out message number ticks, focus markers (stars/tags/search hits), highlight markers, and a viewport thumb that tracks real scroll position.
-- Supports hover expansion plus click/drag interactions that scroll the actual conversation. Marker columns are deterministic: message ticks, focus glyphs, and special markers all share the same coordinate system so navigation feels natural.
+- In a chat that is loaded in parts, each message gets its place on the ruler once and keeps it, because the site keeps correcting the height of the chat. When the whole chat is known, the places follow the length of the texts. `anchors` converts between places and pixels. If places are far off, which happens while the chat is still unknown, all are set anew.
+- Draws the thread index at the scale of the bar: prompt ticks and numbers thinned to what fits, one glyph where several would overlap, a viewport box with a minimum height. Positions are measured only when content or size changes; scrolling moves the box and nothing else.
+- Click, drag and wheel scroll the conversation. A click within 6 px of a star, tag or search mark goes to that message.
 
 ### ThreadActions + ExportController
 - `ThreadActions` gained helpers to keep collapse button glyphs in sync, so no other code pokes `.ext-collapse` buttons directly.
 - `ExportController` became a pure dependency of the toolbar; the obsolete `runExport`/`exportThreadToMarkdown` wrappers were removed.
 
-### BootstrapOrchestrator
-- Sets up config, adapters, controllers, and the render loop. During each refresh it:
-  1. Resolves message/pair adapters via `threadDom`.
-  2. Reads storage in a single batch.
-  3. Hydrates the `MessageMetaRegistry`.
-  4. Asks `ToolbarController` to inject/update controls.
-  5. Updates tag frequency data for the top panel.
-  6. Delegates focus button refreshes to `FocusController`.
-- Teardown is encapsulated inside the orchestrator so SPA navigations or failures have a single cleanup path.
+### PageController
+- `sync()` runs on start and on every URL change: unmount, load the config, wait for the messages of the new thread (the old ones stay on screen for a while), mount.
+- `applySurfaces()` shows or removes the optional parts according to the options.
+- `checkHealth()` runs every 800 ms with the URL poll and repairs what the site has replaced: transcript, page header, chat list. The title bar sits beside the model selector, and floats over the transcript while there is none.
+- `ThreadRenderService` does each render: read storage in one batch, merge the index, update toolbars, tags, overview and thread metadata. A change in storage triggers it, also from another tab.
 
 ### Utilities
 - Stateless helpers live in the `Utils` namespace (hashing, text normalization, caret placement, floating editor positioning, DOM ownership markers). Anything that needs state moved into one of the services/controllers above.
 
 ## Current Shape and Page Classification
 
-The content script is modular; `content.ts` orchestrates services/controllers/adapters. A `PageClassifier` determines page kind:
-- `thread` and `project-thread` (URLs containing `/c/`, optionally `/g/`) → UI injects (toolbars, highlights, ruler, keyboard).
-- `project` overview (URLs with `/g/.../project`) and other pages → UI skips/tears down.
+The content script is modular; `content.ts` orchestrates services/controllers/adapters. `sitePage.kind()` determines the page kind:
+- `chat` (with or without a project) → UI injects (toolbars, highlights, ruler, keyboard).
+- `project` overview and `other` pages → UI skips/tears down.
 
 ## Next Steps
 
 1. **Controller Attach/Detach by Page Kind**  
-   - Continue to attach only the controllers needed per page type; add new classifiers if future surfaces (e.g., Gemini) are supported.
+   - Continue to attach only the controllers needed per page type; new sites are added in `src/sites/`.
 
 2. **Config & Options Integration**  
    - Keep Options and content aligned via shared config/storage; add tests for options-controller and config flows.
 
-3. **Pluggable DOM Adapters**  
-   - Preserve the ability to swap adapters for alternate layouts/platforms via dependency injection without touching controllers.
-
-4. **Performance & UX**  
+3. **Performance & UX**  
    - Smooth overview ruler interactions; keyboard shortcut robustness across SPA changes; highlight rendering under large threads.
 
 ## Known Risks / Quality Focus
 - Globals/imports are fragile and scattered; plan to centralize ambient attachments and consider a future MV3-safe module strategy without breaking classic content scripts.
 - Controllers sometimes carry state and DOM knowledge; push state into services with clear contracts and keep controllers thin.
-- Render scheduling is ad hoc despite `RenderScheduler`; enforce a single render loop for refresh requests to avoid races.
-- DOM coupling: `ChatGptThreadAdapter`/`ThreadDom` bake selectors; introduce a firmer adapter boundary (harvest + render) and a normalized transcript model so UI and indexing can swap data sources (DOM/API).
-- Storage/search limits: only `chrome.storage.local` is used; no transcript cache or index. IndexedDB-backed indexing plus hash-based incremental updates is the intended path.
-- Reactivity gaps: config/options should apply immediately; bootstrap/observer timing currently causes missing toolbars/markers and occasional unresponsive buttons.
-- Testing gaps: increase coverage for render/focus/search flows, bootstrap timing, and adapter heuristics; add real DOM fixtures (sanitized ChatGPT HTML) to exercise adapters and controllers against real layouts.
+- `ThemeService` and `PanelRoom` (`services/appearance.ts`) follow the page's light or dark theme and make room for the panels in narrow windows.
+- The library page searches without an index; see [STORAGE.md](STORAGE.md#the-library-page).
+- The sites change their pages without notice. The page layer was checked with pages of all three saved in December 2026 (`test/captures/`, text replaced by filler); [SITES.md](SITES.md) says what is not known yet.
+- Testing gaps: the browser tests run on made-up and simulated pages, not on the live sites.
