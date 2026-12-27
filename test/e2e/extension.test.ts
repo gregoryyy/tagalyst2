@@ -641,7 +641,7 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
             await library.click('#meaning-main');
             await until(async () => /not the expected one, so it was not kept/.test(await status()), true);
             expect(asked).toEqual(['huggingface.co']);
-            expect(await library.evaluate(() => new (globalThis as any).MeaningStore().file('model').then(String))).toBe('undefined');
+            expect(await library.evaluate(() => new (globalThis as any).MeaningStore().file('arctic-m-v2/model').then(String))).toBe('undefined');
             library.off('request', answer);
             await library.setRequestInterception(false);
             expect(failed.splice(0).every(line => /not the expected one/.test(line))).toBe(true);
@@ -651,10 +651,12 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
                 const blobs = await Promise.all(Object.entries(files).map(async ([name, data]) =>
                     [name, new Blob([Uint8Array.from(atob(data), c => c.charCodeAt(0))])]));
                 await new (globalThis as any).MeaningStore().putFiles(Object.fromEntries(blobs));
-            }, { model: model('model.onnx'), tokenizer: model('tokenizer.json') });
+            }, { 'arctic-m-v2/model': model('model.onnx'), 'arctic-m-v2/tokenizer': model('tokenizer.json'), 'model': model('model.onnx') });
             await library.reload();
             await until(status, `It is on and knows all ${ALPHA.length} messages.`, 10000);
             expect(await library.evaluate(() => crossOriginIsolated)).toBe(true);
+            // That of an earlier version is gone.
+            expect(await library.evaluate(() => new (globalThis as any).MeaningStore().file('model').then(String))).toBe('undefined');
             expect(await library.$eval('#meaning-hint', (el: HTMLElement) => el.hidden)).toBe(true);
             // Another word for it. Nothing has the word itself.
             await search('ship');
@@ -684,7 +686,7 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
             await library.click('#chats-start');
             await library.click('#meaning-remove');
             await until(status, 'It is off.');
-            expect(await library.evaluate(() => new (globalThis as any).MeaningStore().file('model').then(String))).toBe('undefined');
+            expect(await library.evaluate(() => new (globalThis as any).MeaningStore().file('arctic-m-v2/model').then(String))).toBe('undefined');
             expect(failed).toEqual([]);
         } finally {
             await library.evaluate(() => new (globalThis as any).MeaningStore().clear());

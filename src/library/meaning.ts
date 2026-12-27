@@ -4,19 +4,24 @@
 /** A message that is close to a question in meaning, and the piece of its text that is closest. */
 type NearHit = { doc: LibraryDoc; score: number; span: SnippetSpan };
 
-/** The language model. It turns a text into numbers that are alike when texts mean the same, in 50 languages. */
+/** The language model. It turns a text into numbers that are alike when texts mean the same, in many languages. */
 const MEANING_MODEL = {
     /** Changes when anything does that makes other numbers. */
-    id: 'MiniLM-L12-v2:q8:2',
-    base: 'https://huggingface.co/Xenova/paraphrase-multilingual-MiniLM-L12-v2/resolve/2c4055b12046f11709e9df2c122e59ffbdc2f900/',
+    id: 'arctic-embed-m-v2:q8:1',
+    base: 'https://huggingface.co/Snowflake/snowflake-arctic-embed-m-v2.0/resolve/95c2741480856aa9666782eb4afe11959938017f/',
+    /** By the names they are stored under. Another model gets other names. */
     files: {
-        model: { path: 'onnx/model_quantized.onnx', size: 118308126, sha256: '66fc00f5f29afcaff34092e1bdd20008ca3918265a82fb9695a551e510cc4ebc' },
-        tokenizer: { path: 'tokenizer.json', size: 17082913, sha256: 'b60b6b43406a48bf3638526314f3d232d97058bc93472ff2de930d43686fa441' },
+        'arctic-m-v2/model': { path: 'onnx/model_int8.onnx', size: 310916060, sha256: '03d923bb1850ebdccb068e2f3abd8aa43fe81c50d07d037ef103fe3d0fb78e3b' },
+        'arctic-m-v2/tokenizer': { path: 'tokenizer.json', size: 17083009, sha256: 'f1cc44ad7faaeec47241864835473fd5403f2da94673f3f764a77ebcb0a803ec' },
     } as Record<string, { path: string; size: number; sha256: string }>,
+    model: 'arctic-m-v2/model',
+    tokenizer: 'arctic-m-v2/tokenizer',
+    /** The model was trained with this in front of questions, and nothing in front of texts. */
+    question: 'query: ',
 };
 
 const MEANING = {
-    /** Characters of a piece. The model was trained on texts of about this length. */
+    /** Characters of a piece: short enough to be about one thing. */
     piece: 600,
     /** Of the title and the prompt that go in front of a message. */
     title: 100,
@@ -24,7 +29,7 @@ const MEANING = {
     /** Shorter messages say too little. */
     shortest: 8,
     /** Below this, nothing in common. Measured, see STORAGE.md. */
-    least: 0.25,
+    least: 0.2,
     /** Also left out: what is much farther than the best. */
     ofBest: 0.6,
     perChat: 3,

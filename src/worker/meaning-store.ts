@@ -54,6 +54,14 @@ class MeaningStore {
         return this.run<void>('files', 'readwrite', store => { Object.entries(files).forEach(([name, blob]) => store.put(blob, name)); });
     }
 
+    /** Removes the files of an earlier model, and what it made. */
+    async keepOnly(names: string[]) {
+        const old = (await this.run<IDBValidKey[]>('files', 'readonly', store => store.getAllKeys())).filter(key => !names.includes(String(key)));
+        if (!old.length) return;
+        await this.run<void>('files', 'readwrite', store => { old.forEach(key => store.delete(key)); });
+        await this.clearPieces();
+    }
+
     pieces(): Promise<MeaningRecord[]> {
         return this.run('pieces', 'readonly', store => store.getAll());
     }

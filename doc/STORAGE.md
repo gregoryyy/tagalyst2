@@ -136,7 +136,7 @@ A page may read the stored texts of its own chat (`chat.known`; the worker finds
 
 "Ask AI" in the library finds messages that may help with a question and puts them, with the question, into the message field of a new chat in the user's own account at ChatGPT, Claude or Gemini. For the last two Chrome asks for access first, if they are not switched on yet. No key is needed, and the extension never presses send.
 
-- `ask.ts` finds the excerpts. Unlike the search it takes any of the words: rare ones count more, endings and common words (English, German) are ignored, and an answer also counts for what its prompt says. It finds words, not meanings. With the search by meaning on, `blend` adds both scores, the words with a weight of 0.3, and an answer also comes in when its prompt is close.
+- `ask.ts` finds the excerpts. Unlike the search it takes any of the words: rare ones count more, endings and common words (English, German) are ignored, and an answer also counts for what its prompt says. It finds words, not meanings. With the search by meaning on, `blend` adds both scores, the words with a weight of 0.2, and an answer also comes in when its prompt is close.
 - `listChats` adds the user's chats, one line each: title, month, start of the first prompt. The AI is asked to name those that fit by meaning. The list takes up to half of the room, first chats with hits, then the newest; a checkbox leaves it out. The filters of the library apply to it too.
 - A long message is cut to the pieces that fit. At most four messages come from one chat. The numbers are in `ASKING`.
 - `message` writes the text. Excerpts are numbered and have date and link, so that the answer can point to them. They are marked as quotations, and can't close their own frame.
@@ -148,10 +148,11 @@ A page may read the stored texts of its own chat (`chat.known`; the worker finds
 
 Off until the user downloads the model in the library, under Index. `src/library/meaning.ts` says what is compared and how, `meaning-worker.ts` runs the model, `meaning-view.ts` keeps everything up to date.
 
-- **Model:** `paraphrase-multilingual-MiniLM-L12-v2` (Apache 2.0), 8 bit, 135 MB with its tokenizer, from huggingface.co in a fixed version. A file with another SHA-256 is not kept. The extension may not load code from elsewhere, so the runtime (ONNX Runtime for WebAssembly, MIT) and the tokenizer (Apache 2.0) come with it.
-- **Work:** each message is cut into pieces of about 600 characters, and the model turns each into 384 numbers. In front of the first piece go the title of the chat and the prompt it answers, as "wait until it doubles" says little without them. Later pieces stay plain: they may be about something else. That happens while the library is open, newest messages first, with at most half of the processor's threads, and goes on the next time where it stopped. A changed text, title or prompt is done again.
-- **Storage:** the database `tagalyst-meaning` has the model and one record per message, 384 bytes per piece. It can be thrown away and made again, so the library page writes it itself, it is in no export, and "Delete texts" empties it too: such numbers tell something about the text.
-- **Search:** the question goes through the model and is compared with every piece. Below 0.25, or 0.6 of the best, nothing is shown; what also has some of the words moves up; nor more than 3 messages per chat and 30 in all.
+- **Model:** `snowflake-arctic-embed-m-v2.0` (Apache 2.0), 8 bit, 328 MB with its tokenizer, from huggingface.co in a fixed version. A file with another SHA-256 is not kept. The extension may not load code from elsewhere, so the runtime (ONNX Runtime for WebAssembly, MIT) and the tokenizer (Apache 2.0) come with it.
+- **Work:** each message is cut into pieces of about 600 characters, and the model turns each into 768 numbers, of which the first 256 are kept; it is trained for that, and in the test they were as good as all. In front of the first piece go the title of the chat and the prompt it answers, as "wait until it doubles" says little without them. Later pieces stay plain: they may be about something else. That happens while the library is open, newest messages first, with at most half of the processor's threads, and goes on the next time where it stopped. A changed text, title or prompt is done again.
+- **Storage:** the database `tagalyst-meaning` has the model and one record per message, 256 bytes per piece. The files of an earlier model are deleted when the library opens. It can be thrown away and made again, so the library page writes it itself, it is in no export, and "Delete texts" empties it too: such numbers tell something about the text.
+- **Search:** the question goes through the model and is compared with every piece. Below 0.2, or 0.6 of the best, nothing is shown; what also has some of the words moves up; nor more than 3 messages per chat and 30 in all.
+- **Memory:** the page takes about 2 GB while the model works. After a minute without work it is ended, which leaves about 0.9 GB, and the next question starts it again in two to three seconds.
 - **Threads** need a page isolated from others (`cross_origin_embedder_policy`, `cross_origin_opener_policy` in the manifest), and WebAssembly needs `wasm-unsafe-eval`. Neither allows code from the web.
 
 Measured in December 2026 with made-up chats and questions, English and German. 55 questions share few words with the text they are about, 7 are exact terms. The chats have a title, a prompt and a short answer; 50 are about the questions, 50 about other things, and 500 have paragraphs of software documentation. The values were chosen with other questions (69, about the other 50 chats); these were only used to check.
@@ -163,16 +164,26 @@ Measured in December 2026 with made-up chats and questions, English and German. 
 | Scores added | 33 / 41 | 29 / 44 |
 | Title and prompt in front, limit of 0.6 (0.8.11) | 38 / 45 | 39 / 48 |
 
-The list "Close in meaning" has the right chat somewhere for 50 of the 55, among 11 messages on average, so most of a list is wrong. The search by words finds none of them, as it wants all words. Real chats are longer and their titles can be worse, so less is to be expected there. In a test with answers about four things each, texts with the first thing were found far better than before (39 instead of 25 first), those with a later one slightly worse (21 instead of 25 first, 27 in both cases among the first three).
+In a test with answers about four things each, title and prompt in front of the first piece only were best: texts with the first thing were found far better (39 instead of 25 first), those with a later one slightly worse (21 instead of 25 first, 27 in both cases among the first three). That was measured with the smaller model.
+
+That model, `paraphrase-multilingual-MiniLM-L12-v2`, saw no connection in many of the questions that failed. So 0.8.12 has a larger one. Compared with 61 new questions about the same 100 chats, not used to choose anything:
+
+| Right chat first / among the first three, of 61 | Ask AI | Close in meaning | Somewhere in that list, and its length |
+|---|---|---|---|
+| Smaller model (0.8.11) | 40 / 48 | 40 / 50 | 52, 11.2 |
+| Larger model (0.8.12) | 48 / 51 | 48 / 52 | 56, 6.0 |
+
+The search by words finds hardly any of these, as it wants all words. For 20 questions that no chat answers, the list was empty only once and had 9 messages on average, so a list does not mean that something fits. Real chats are longer and their titles can be worse; less is to be expected there.
 
 Tried and left out:
 
 - `multilingual-e5-small`: worse in all variants.
-- `granite-embedding-97m-multilingual-r2`: about as good, but its scores do not tell whether anything fits.
+- `paraphrase-multilingual-mpnet-base-v2` (296 MB): between the two.
+- `granite-embedding-97m-multilingual-r2`: about as good as the smaller model, but its scores do not tell whether anything fits.
 - A second model that reads the question together with each of the best 20 (`mmarco-mMiniLMv2-L12-H384-v1`): worse, slow, and another 135 MB.
 - Title and prompt in front of every piece: worse where an answer has several topics.
 
-A piece of 1,000 characters took about 0.07 s with four threads in a cloud container.
+1,200 short messages took a bit more than three minutes with two threads in a cloud container that was also busy with other things; the smaller model took one minute.
 
 ## Privacy
 

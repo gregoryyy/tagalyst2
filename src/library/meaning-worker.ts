@@ -3,9 +3,11 @@
  * nothing here may collide with the names of the library page.
  */
 (() => {
-    type Request = { id: number; type: 'load'; model: Blob; tokenizer: Blob; threads: number } | { id: number; type: 'embed'; texts: string[] };
-    /** The model takes up to 512; it was trained on shorter texts, and long ones cost time. */
+    type Request = { id: number; type: 'load'; model: Blob; tokenizer: Blob; threads: number } | { id: number; type: 'embed'; text: string };
+    /** The model takes more, but long texts cost time. */
     const MOST_TOKENS = 256;
+    /** Of 768. The model is made so that the first ones are enough. */
+    const DIMS = 256;
     const scope = globalThis as any;
     const vendor = (name: string) => new URL(`../vendor/${name}`, scope.location.href).href;
     let ort: any;
@@ -22,31 +24,15 @@
         session = await ort.InferenceSession.create(new Uint8Array(await model.arrayBuffer()), { executionProviders: ['wasm'] });
     }
 
-    /** One row per text, each of length 1. */
-    async function embed(texts: string[]) {
-        const tokens: number[][] = texts.map(text => {
-            const { ids } = tokenizer.encode(text);
-            return ids.length > MOST_TOKENS ? [...ids.slice(0, MOST_TOKENS - 1), ids[ids.length - 1]] : ids;
-        });
-        const width = Math.max(1, ...tokens.map(ids => ids.length));
-        const ids = new BigInt64Array(texts.length * width).fill(1n);
-        const mask = new BigInt64Array(texts.length * width);
-        tokens.forEach((row, n) => row.forEach((token, i) => {
-            ids[n * width + i] = BigInt(token);
-            mask[n * width + i] = 1n;
-        }));
-        const tensor = (data: BigInt64Array) => new ort.Tensor('int64', data, [texts.length, width]);
-        const given: Record<string, any> = { input_ids: tensor(ids), attention_mask: tensor(mask), token_type_ids: tensor(new BigInt64Array(ids.length)) };
-        const { last_hidden_state: output } = await session.run(Object.fromEntries(session.inputNames.map((name: string) => [name, given[name]])));
-        const dims = output.dims[2];
-        const rows = new Float32Array(texts.length * dims);
-        tokens.forEach((row, n) => {
-            const sum = rows.subarray(n * dims, (n + 1) * dims);
-            row.forEach((_, i) => { for (let d = 0; d < dims; d++) sum[d] += output.data[(n * width + i) * dims + d]; });
-            const length = Math.hypot(...sum) || 1;
-            sum.forEach((value, d) => { sum[d] = value / length; });
-        });
-        return rows;
+    /** One row of length 1. */
+    async function embed(text: string) {
+        const all: number[] = tokenizer.encode(text).ids;
+        const ids = all.length > MOST_TOKENS ? [...all.slice(0, MOST_TOKENS - 1), all[all.length - 1]] : all;
+        const tensor = (numbers: number[]) => new ort.Tensor('int64', BigInt64Array.from(numbers, BigInt), [1, ids.length]);
+        const { sentence_embedding: output } = await session.run({ input_ids: tensor(ids), attention_mask: tensor(ids.map(() => 1)) }, ['sentence_embedding']);
+        const row = Float32Array.from(output.data.slice(0, DIMS));
+        const length = Math.hypot(...row) || 1;
+        return row.map(value => value / length);
     }
 
     // One after the other, also when several are asked for at once.
@@ -54,7 +40,7 @@
     scope.onmessage = ({ data }: MessageEvent<Request>) => {
         queue = queue.then(async () => {
             try {
-                const value = data.type === 'load' ? await load(data) : await embed(data.texts);
+                const value = data.type === 'load' ? await load(data) : await embed(data.text);
                 scope.postMessage({ id: data.id, value });
             } catch (err) {
                 scope.postMessage({ id: data.id, error: String((err as Error)?.message || err) });

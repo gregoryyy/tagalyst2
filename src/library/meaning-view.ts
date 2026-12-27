@@ -10,7 +10,6 @@ type MeaningPage = {
 /** Search by meaning: gets the model, keeps what it makes of the messages up to date, and says how far it is. */
 class MeaningView {
     private static readonly pausedKey = 'meaning-paused';
-    private static readonly batch = 4;
     private readonly store = new MeaningStore();
     private readonly texts = new TextStore();
     private readonly index = new MeaningIndex();
@@ -20,6 +19,10 @@ class MeaningView {
     private files: Record<string, Blob> | null = null;
     private download: AbortController | null = null;
     private worker: Promise<(request: object) => Promise<any>> | null = null;
+    /** Without work for this long, the model gives back its memory, about 2 GB. */
+    private static readonly restMs = 60000;
+    private rest: ReturnType<typeof setTimeout> | undefined;
+    private asked = 0;
     private terminate = () => { /* no worker yet */ };
     private working = false;
     /** Something has changed while it was working. */
@@ -35,6 +38,7 @@ class MeaningView {
     }
 
     async start() {
+        await this.store.keepOnly(Object.keys(MEANING_MODEL.files));
         await this.read();
         this.show();
         if (this.files) await this.sync();
@@ -63,7 +67,7 @@ class MeaningView {
         const text = question.trim();
         if (!this.files || !this.index.size || !text) return null;
         if (this.question?.text !== text) {
-            const asked = { text, row: this.embed([text]) };
+            const asked = { text, row: this.embed(MEANING_MODEL.question + text) };
             this.question = asked;
             asked.row.catch(() => { if (this.question === asked) this.question = null; });
         }
@@ -149,8 +153,9 @@ class MeaningView {
         const context = this.contextOf(doc);
         const pieces = MeaningIndex.texts(readable, spans, context);
         const parts: Float32Array[] = [];
-        for (let at = 0; at < spans.length; at += MeaningView.batch) {
-            parts.push(await this.embed(pieces.slice(at, at + MeaningView.batch)));
+        // One at a time: a question asked meanwhile comes next.
+        for (const piece of pieces) {
+            parts.push(await this.embed(piece));
             if (!this.files) return;
         }
         const rows = new Float32Array(parts.reduce((sum, part) => sum + part.length, 0));
@@ -160,14 +165,20 @@ class MeaningView {
             spans: spans.flatMap(({ start, end }) => [start, end]), rows: MeaningIndex.pack(rows),
         };
         // It may have been deleted in the meantime, or all of this by another page. Then nothing of it may stay.
-        if (!await this.texts.get(text!.chat, text!.key) || !await this.store.file('tokenizer')) return;
+        if (!await this.texts.get(text!.chat, text!.key) || !await this.store.file(MEANING_MODEL.tokenizer)) return;
         await this.store.change([record]);
         this.index.put([record]);
     }
 
-    private async embed(texts: string[]): Promise<Float32Array> {
+    private async embed(text: string): Promise<Float32Array> {
         this.worker ||= this.launch().catch(err => { this.worker = null; throw err; });
-        return (await this.worker)({ type: 'embed', texts });
+        clearTimeout(this.rest);
+        this.asked++;
+        try {
+            return await (await this.worker)({ type: 'embed', text });
+        } finally {
+            if (!--this.asked) this.rest = setTimeout(() => this.terminate(), MeaningView.restMs);
+        }
     }
 
     private async launch() {
@@ -196,7 +207,7 @@ class MeaningView {
         // Half of the computer stays free for everything else.
         const threads = Math.max(1, Math.min(4, Math.floor((navigator.hardwareConcurrency || 2) / 2)));
         try {
-            await send({ type: 'load', ...this.files, threads });
+            await send({ type: 'load', model: this.files![MEANING_MODEL.model], tokenizer: this.files![MEANING_MODEL.tokenizer], threads });
         } catch (err) {
             worker.terminate();
             throw err;

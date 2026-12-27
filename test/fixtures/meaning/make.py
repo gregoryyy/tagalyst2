@@ -20,10 +20,10 @@ for n, group in enumerate(GROUPS):
 
 ints = lambda name: helper.make_tensor_value_info(name, TensorProto.INT64, ['texts', 'tokens'])
 graph = helper.make_graph(
-    [helper.make_node('Gather', ['table', 'input_ids'], ['last_hidden_state'])], 'words',
+    [helper.make_node('Gather', ['table', 'input_ids'], ['words']), helper.make_node('ReduceSum', ['words', 'axis'], ['sentence_embedding'], keepdims=0)], 'words',
     [ints('input_ids'), ints('attention_mask')],
-    [helper.make_tensor_value_info('last_hidden_state', TensorProto.FLOAT, ['texts', 'tokens', 8])],
-    [numpy_helper.from_array(table, 'table')],
+    [helper.make_tensor_value_info('sentence_embedding', TensorProto.FLOAT, ['texts', 8])],
+    [numpy_helper.from_array(table, 'table'), numpy_helper.from_array(np.array([1]), 'axis')],
 )
 model = helper.make_model(graph, opset_imports=[helper.make_opsetid('', 13)], ir_version=8)
 checker.check_model(model)

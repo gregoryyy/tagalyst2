@@ -15,7 +15,7 @@ const ASKING = {
     /** Chosen by default: at least this part of the best one's score. */
     good: 0.35,
     /** What the words of a question count beside its meaning. Measured, see STORAGE.md. */
-    words: 0.3,
+    words: 0.2,
     /** Closeness in meaning is never near 0, so with it only what comes nearer to the best is good. */
     goodInMeaning: 0.7,
     fields: { title: 1, project: 0.5, tags: 1.5, note: 1.2, highlights: 1.2, text: 1 } as Record<LibraryField, number>,

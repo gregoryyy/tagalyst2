@@ -99,7 +99,7 @@ describe('words and meaning together, for a question', () => {
     it('lets words that are rare decide, and common ones hardly', () => {
         const many = library({ ...Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`f${i}`, [[`f${i}`, 'assistant', `A slow thing, number ${i}`] as Message]])),
             x: [['x', 'assistant', 'Set work_mem higher']], y: [['y', 'assistant', 'Bread needs time']] });
-        const close = [{ doc: doc(many, 'y'), score: 0.45, span: { start: 0, end: 5 } }];
+        const close = [{ doc: doc(many, 'y'), score: 0.34, span: { start: 0, end: 5 } }]; // as close as wrong texts get
         expect(keys(LibraryAsk.blend(many, LibraryAsk.find(many, 'work_mem', 1), close))[0]).toBe('x');
         expect(keys(LibraryAsk.blend(many, LibraryAsk.find(many, 'slow', 1), close))[0]).toBe('y');
     });
