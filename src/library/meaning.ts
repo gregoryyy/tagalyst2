@@ -7,7 +7,7 @@ type NearHit = { doc: LibraryDoc; score: number; span: SnippetSpan };
 /** The language model. It turns a text into numbers that are alike when texts mean the same, in 50 languages. */
 const MEANING_MODEL = {
     /** Changes when anything does that makes other numbers. */
-    id: 'MiniLM-L12-v2:q8:1',
+    id: 'MiniLM-L12-v2:q8:2',
     base: 'https://huggingface.co/Xenova/paraphrase-multilingual-MiniLM-L12-v2/resolve/2c4055b12046f11709e9df2c122e59ffbdc2f900/',
     files: {
         model: { path: 'onnx/model_quantized.onnx', size: 118308126, sha256: '66fc00f5f29afcaff34092e1bdd20008ca3918265a82fb9695a551e510cc4ebc' },
@@ -18,12 +18,15 @@ const MEANING_MODEL = {
 const MEANING = {
     /** Characters of a piece. The model was trained on texts of about this length. */
     piece: 600,
+    /** Of the title and the prompt that go in front of a message. */
+    title: 100,
+    prompt: 300,
     /** Shorter messages say too little. */
     shortest: 8,
     /** Below this, nothing in common. Measured, see STORAGE.md. */
     least: 0.25,
     /** Also left out: what is much farther than the best. */
-    ofBest: 0.5,
+    ofBest: 0.6,
     perChat: 3,
     shown: 30,
 };
@@ -34,6 +37,8 @@ class MeaningIndex {
 
     get size() { return this.records.size; }
     get(id: string) { return this.records.get(id); }
+    private static readonly known = new WeakMap<LibraryDoc[], Map<string, string>>();
+
     ids() { return Array.from(this.records.keys()); }
     put(records: MeaningRecord[]) { records.forEach(record => this.records.set(record.id, record)); }
     remove(ids: string[]) { ids.forEach(id => this.records.delete(id)); }
@@ -43,10 +48,44 @@ class MeaningIndex {
         return doc.kind === 'message' && !!doc.text && doc.text.text.trim().length >= MEANING.shortest && !LibraryAsk.isMade(doc);
     }
 
-    /** Up to date: made from this text, by this model. */
-    knows(doc: LibraryDoc) {
+    /**
+     * By message: the title of its chat, and the prompt it answers. "Wait until it doubles" says
+     * little without them. They go in front of the first piece, which stands for the message; the
+     * later ones may be about something else.
+     */
+    static contexts(docs: LibraryDoc[]): Map<string, string> {
+        let contexts = MeaningIndex.known.get(docs);
+        if (!contexts) {
+            const messages = docs.filter(doc => doc.kind === 'message');
+            const prompts = LibraryAsk.promptsOf(messages);
+            const short = (text: string, size: number) => text.slice(0, size).replace(/\s+/g, ' ').trim();
+            contexts = new Map(messages.map(doc => {
+                const prompt = prompts.get(doc.id);
+                return [doc.id, [
+                    short(doc.chat.name || doc.chat.title || '', MEANING.title),
+                    prompt ? short(LibraryDocs.readable(LibraryAsk.askedIn(prompt)), MEANING.prompt) : '',
+                ].filter(Boolean).join('\n')];
+            }));
+            MeaningIndex.known.set(docs, contexts);
+        }
+        return contexts;
+    }
+
+    static hash(text: string) {
+        let hash = 7;
+        for (let i = 0; i < text.length; i++) hash = (Math.imul(hash, 31) + text.charCodeAt(i)) | 0;
+        return hash;
+    }
+
+    /** Up to date: made from this text with this context, by this model. */
+    knows(doc: LibraryDoc, context: string) {
         const record = this.records.get(doc.id);
-        return !!record && record.of === doc.text?.updatedAt && record.model === MEANING_MODEL.id;
+        return !!record && record.of === doc.text?.updatedAt && record.model === MEANING_MODEL.id && record.about === MeaningIndex.hash(context);
+    }
+
+    /** What the model gets of a message. */
+    static texts(text: string, spans: SnippetSpan[], context: string) {
+        return spans.map(({ start, end }, i) => (i || !context ? '' : `${context}\n`) + text.slice(start, end));
     }
 
     /** Whole paragraphs where possible, and nothing much longer than a piece. */
@@ -67,10 +106,11 @@ class MeaningIndex {
     near(docs: LibraryDoc[], question: Float32Array): NearHit[] {
         const dims = question.length;
         const hits: NearHit[] = [];
+        const contexts = MeaningIndex.contexts(docs);
         docs.forEach(doc => {
             const record = this.records.get(doc.id);
             // Positions of an older text would point to the wrong place.
-            if (!record || !this.knows(doc)) return;
+            if (!record || !this.knows(doc, contexts.get(doc.id) || '')) return;
             const { rows, spans } = record;
             let best = -Infinity;
             let at = 0;
@@ -84,14 +124,16 @@ class MeaningIndex {
         return hits.sort((a, b) => b.score - a.score || (a.doc.id < b.doc.id ? -1 : 1));
     }
 
-    /** What the search shows besides the messages that have the words. */
-    static closest(near: NearHit[], without: Set<string>): NearHit[] {
+    /** What the search shows besides the messages that have all words. Those with some of them, by id, move up. */
+    static closest(near: NearHit[], without: Set<string>, words = new Map<string, number>()): NearHit[] {
+        const least = near.length ? near[0].score * MEANING.ofBest : 0;
+        const total = ({ doc, score }: NearHit) => score + ASKING.words * (words.get(doc.id) || 0);
         const perChat = new Map<string, number>();
         const texts = new Set<string>();
-        return near.filter(({ doc, score }) => {
+        return near.filter(({ score }) => score >= least).sort((a, b) => total(b) - total(a)).filter(({ doc }) => {
             const n = perChat.get(doc.chatKey) || 0;
             const text = doc.text!.text.trim();
-            if (score < near[0].score * MEANING.ofBest || without.has(doc.id) || n >= MEANING.perChat || texts.has(text)) return false;
+            if (without.has(doc.id) || n >= MEANING.perChat || texts.has(text)) return false;
             perChat.set(doc.chatKey, n + 1);
             texts.add(text);
             return true;

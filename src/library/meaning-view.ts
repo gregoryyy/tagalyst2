@@ -47,7 +47,15 @@ class MeaningView {
     /** Messages it knows, and all there are. */
     count() {
         const docs = this.page.docs().filter(MeaningIndex.has);
-        return { known: docs.filter(doc => this.index.knows(doc)).length, all: docs.length };
+        return { known: docs.filter(doc => this.knows(doc)).length, all: docs.length };
+    }
+
+    private contextOf(doc: LibraryDoc) {
+        return MeaningIndex.contexts(this.page.docs()).get(doc.id) || '';
+    }
+
+    private knows(doc: LibraryDoc) {
+        return this.index.knows(doc, this.contextOf(doc));
     }
 
     /** Null while it is off, or knows nothing yet. */
@@ -73,7 +81,7 @@ class MeaningView {
             // Two library pages would do everything twice.
             await navigator.locks.request(MeaningStore.NAME, async () => {
                 // Another page may have done it in the meantime.
-                if (this.page.docs().some(doc => MeaningIndex.has(doc) && !this.index.knows(doc))) await this.read();
+                if (this.page.docs().some(doc => MeaningIndex.has(doc) && !this.knows(doc))) await this.read();
                 while (this.again && this.files) {
                     this.again = false;
                     await this.catchUp();
@@ -115,7 +123,7 @@ class MeaningView {
             this.index.remove(gone);
             await this.store.change([], gone);
         }
-        const open = docs.filter(doc => !this.index.knows(doc)).sort((a, b) => b.text!.savedAt - a.text!.savedAt);
+        const open = docs.filter(doc => !this.knows(doc)).sort((a, b) => b.text!.savedAt - a.text!.savedAt);
         if (!open.length || this.paused) return;
         const began = performance.now();
         const size = (doc: LibraryDoc) => Math.max(200, doc.text!.text.length);
@@ -138,15 +146,18 @@ class MeaningView {
         const { text } = doc;
         const readable = LibraryDocs.readable(text!.text);
         const spans = MeaningIndex.split(readable);
+        const context = this.contextOf(doc);
+        const pieces = MeaningIndex.texts(readable, spans, context);
         const parts: Float32Array[] = [];
         for (let at = 0; at < spans.length; at += MeaningView.batch) {
-            parts.push(await this.embed(spans.slice(at, at + MeaningView.batch).map(({ start, end }) => readable.slice(start, end))));
+            parts.push(await this.embed(pieces.slice(at, at + MeaningView.batch)));
             if (!this.files) return;
         }
         const rows = new Float32Array(parts.reduce((sum, part) => sum + part.length, 0));
         parts.reduce((at, part) => { rows.set(part, at); return at + part.length; }, 0);
         const record: MeaningRecord = {
-            id: doc.id, of: text!.updatedAt, model: MEANING_MODEL.id, spans: spans.flatMap(({ start, end }) => [start, end]), rows: MeaningIndex.pack(rows),
+            id: doc.id, of: text!.updatedAt, model: MEANING_MODEL.id, about: MeaningIndex.hash(context),
+            spans: spans.flatMap(({ start, end }) => [start, end]), rows: MeaningIndex.pack(rows),
         };
         // It may have been deleted in the meantime, or all of this by another page. Then nothing of it may stay.
         if (!await this.texts.get(text!.chat, text!.key) || !await this.store.file('tokenizer')) return;

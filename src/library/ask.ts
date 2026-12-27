@@ -14,8 +14,10 @@ const ASKING = {
     candidates: 30,
     /** Chosen by default: at least this part of the best one's score. */
     good: 0.35,
-    /** When two lists become one: the lower, the more the first places count. */
-    blend: 10,
+    /** What the words of a question count beside its meaning. Measured, see STORAGE.md. */
+    words: 0.3,
+    /** Closeness in meaning is never near 0, so with it only what comes nearer to the best is good. */
+    goodInMeaning: 0.7,
     fields: { title: 1, project: 0.5, tags: 1.5, note: 1.2, highlights: 1.2, text: 1 } as Record<LibraryField, number>,
 };
 
@@ -26,6 +28,8 @@ const ASKING = {
 namespace LibraryAsk {
     /** First line of every message made here. Tells them apart from chats that are worth quoting. */
     export const FIRST_LINE = 'Answer the question at the end with the help of these excerpts from my earlier AI chats.';
+
+    const QUESTION = 'My question: ';
 
     const STOP_WORDS = new Set((
         'a about all also am an and any are as at be been but by can could did do does for from had has have how i if in into is it its just '
@@ -92,10 +96,12 @@ namespace LibraryAsk {
         });
         const weights = having.map(n => Math.log(1 + (messages.length - n + 0.5) / (n + 0.5)));
         const all = weights.reduce((sum, weight) => sum + weight, 0);
+        // About 1 for a message that has all words, if they are rare: comparable between questions.
+        const most = words.length * Math.log(1 + (messages.length + 0.5) / 1.5);
         const scores = new Map<string, number>();
         found.forEach(({ doc, parts }) => {
             const covered = parts.reduce((sum, part, i) => sum + (part ? weights[i] : 0), 0) / all;
-            let score = parts.reduce((sum, part, i) => sum + part * weights[i], 0) * (0.3 + 0.7 * covered);
+            let score = parts.reduce((sum, part, i) => sum + part * weights[i], 0) / most * (0.3 + 0.7 * covered);
             if (doc.mark && !Records.isEmpty(doc.mark)) score *= 1.15;
             if (doc.time) score *= 1 + 0.1 * 0.5 ** ((now - doc.time) / 86400000 / RANKING.halfLifeDays);
             scores.set(doc.id, score);
@@ -119,8 +125,8 @@ namespace LibraryAsk {
     }
 
     /**
-     * Joins what has the words with what is close in meaning. Their scores can't be compared, so
-     * the places in both lists count. A prompt that is close brings its answer.
+     * Joins what has the words with what is close in meaning: rare words that fit weigh as much as
+     * a close meaning, common ones hardly anything. A prompt that is close brings its answer.
      */
     export function blend(docs: LibraryDoc[], byWords: LibraryHit[], near: NearHit[]): LibraryHit[] {
         const messages = docs.filter(doc => doc.kind === 'message');
@@ -139,17 +145,23 @@ namespace LibraryAsk {
         near.forEach(({ doc, score, span }) => {
             if (roleOf(doc) === 'user' && !answered.has(doc.id)) byMeaning.push({ doc, score: 0.9 * score, near: span });
         });
-        byMeaning.sort((a, b) => b.score - a.score || (a.doc.id < b.doc.id ? -1 : 1));
-        const joined = new Map<string, LibraryHit>();
-        [byWords, byMeaning].forEach(hits => hits.slice(0, 10 * ASKING.candidates).forEach(({ doc, near: span }, place) => {
-            const hit = joined.get(doc.id) || { doc, score: 0 };
-            joined.set(doc.id, { ...hit, score: hit.score + 1 / (ASKING.blend + place), ...(span ? { near: span } : {}) });
-        }));
+        const joined = new Map(byMeaning.map(hit => [hit.doc.id, hit]));
+        byWords.forEach(({ doc, score }) => {
+            // Not close, but how far is unknown: it may be just below the limit.
+            const hit = joined.get(doc.id) || { doc, score: MEANING.least };
+            joined.set(doc.id, { ...hit, score: hit.score + ASKING.words * score });
+        });
         return Array.from(joined.values()).sort((a, b) => b.score - a.score || (a.doc.id < b.doc.id ? -1 : 1));
     }
 
+    /** What the user wanted to know. In a message made here that is at the end. */
+    export function askedIn(prompt: LibraryDoc) {
+        const text = LibraryDocs.bodyOf(prompt);
+        return isMade(prompt) ? text.slice(text.lastIndexOf(QUESTION) + QUESTION.length) : text;
+    }
+
     /** By answer: the prompt before it, also if the answer has several parts. */
-    function promptsOf(messages: LibraryDoc[]) {
+    export function promptsOf(messages: LibraryDoc[]) {
         const byKey = new Map(messages.filter(doc => doc.text).map(doc => [`${doc.chatKey}#${doc.text!.key}`, doc]));
         const byPlace = new Map(messages.filter(doc => doc.text?.ordinal !== undefined).map(doc => [`${doc.chatKey}#${doc.text!.ordinal}`, doc]));
         const before = (doc: LibraryDoc) => (doc.text?.prev && byKey.get(`${doc.chatKey}#${doc.text.prev}`))
@@ -226,11 +238,11 @@ namespace LibraryAsk {
     }
 
     /** What is chosen without the user: the good ones, as far as there is room. */
-    export function preselect(sources: AskSource[], room: number): Set<string> {
+    export function preselect(sources: AskSource[], room: number, byMeaning = false): Set<string> {
         const chosen = new Set<string>();
         sources.forEach((source, i) => {
             const length = excerpt(source, 99).length + 2;
-            if (source.score < sources[0].score * ASKING.good || (length > room && i > 0)) return;
+            if (source.score < sources[0].score * (byMeaning ? ASKING.goodInMeaning : ASKING.good) || (length > room && i > 0)) return;
             chosen.add(source.doc.id);
             room -= length;
         });
@@ -300,7 +312,7 @@ namespace LibraryAsk {
             ].join('\n'),
             ...(chats?.lines.length ? [`<chats>\n${chats.lines.join('\n')}\n</chats>`] : []),
             ...sources.map((source, i) => excerpt(source, i + 1)),
-            `My question: ${question.trim()}`,
+            `${QUESTION}${question.trim()}`,
         ].join('\n\n');
     }
 }

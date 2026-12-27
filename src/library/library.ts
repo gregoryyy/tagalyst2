@@ -248,7 +248,10 @@ class LibraryPage {
     private nearTo(query: string, words: LibraryHit[]): LibraryHit[] {
         if (!query.trim()) return [];
         if (this.near?.query === query) {
-            return MeaningIndex.closest(this.near.hits, new Set(words.map(({ doc }) => doc.id))).map(({ doc, score, span }) => ({ doc, score, near: span }));
+            const some = new Map(LibraryAsk.find(this.docs, query, Date.now()).map(({ doc, score }) => [doc.id, score]));
+            return MeaningIndex.closest(this.near.hits, new Set(words.map(({ doc }) => doc.id)), some).map(({ doc, score, span }) => ({
+                doc, score: score + ASKING.words * (some.get(doc.id) || 0), near: span,
+            }));
         }
         this.meaning.near(query).then(hits => {
             if (!hits || this.query.value !== query) return;

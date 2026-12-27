@@ -5,6 +5,8 @@ type MeaningRecord = {
     /** `updatedAt` of the text it was made from, and the model that made it. */
     of: number;
     model: string;
+    /** Tells whether title or prompt have changed since. */
+    about: number;
     /** Start and end of each piece in the text. */
     spans: number[];
     rows: Int8Array;

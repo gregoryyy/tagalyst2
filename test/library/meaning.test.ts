@@ -8,8 +8,8 @@ const library = (chats: Record<string, Message[]>) => LibraryDocs.build({}, Obje
 const doc = (docs: any[], key: string) => docs.find(one => one.text?.key === key);
 const keys = (hits: any[]) => hits.map(hit => hit.doc.text.key);
 /** One piece per vector, all in the same direction as the axes. */
-const record = (one: any, rows: number[][], spans = rows.flatMap((_, i) => [i, i + 1])) =>
-    ({ id: one.id, of: one.text.updatedAt, model: MEANING_MODEL.id, spans, rows: MeaningIndex.pack(new Float32Array(rows.flat())) });
+const record = (one: any, rows: number[][], spans = rows.flatMap((_, i) => [i, i + 1]), context = '') =>
+    ({ id: one.id, of: one.text.updatedAt, model: MEANING_MODEL.id, about: MeaningIndex.hash(context), spans, rows: MeaningIndex.pack(new Float32Array(rows.flat())) });
 
 describe('the pieces of a text', () => {
     it('cover it, are not much longer than wanted, and leave out what has no words', () => {
@@ -30,7 +30,7 @@ describe('closeness in meaning', () => {
         b: [['t', 'assistant', 'Something different']],
     });
     const index = new MeaningIndex();
-    index.put([record(doc(docs, 'r'), [[0, 1, 0], [0.8, 0.6, 0]], [0, 9, 10, 23]), record(doc(docs, 't'), [[0, 0, 1]]), record(doc(docs, 'q'), [[1, 0, 0]])]);
+    index.put([record(doc(docs, 'r'), [[0, 1, 0], [0.8, 0.6, 0]], [0, 9, 10, 23], 'What about this?'), record(doc(docs, 't'), [[0, 0, 1]]), record(doc(docs, 'q'), [[1, 0, 0]])]);
 
     it('is that of the closest piece, and leaves out what has nothing in common', () => {
         const near = index.near(docs, new Float32Array([1, 0, 0]));
@@ -42,13 +42,37 @@ describe('closeness in meaning', () => {
     it('does not use what was made of an older text or by another model', () => {
         const old = new MeaningIndex();
         old.put([{ ...record(doc(docs, 'q'), [[1, 0, 0]]), of: 4 }, { ...record(doc(docs, 'r'), [[1, 0, 0]]), model: 'other' }]);
-        expect(old.knows(doc(docs, 'q'))).toBe(false);
+        expect(old.knows(doc(docs, 'q'), '')).toBe(false);
         expect(old.near(docs, new Float32Array([1, 0, 0]))).toEqual([]);
     });
 
     it('is not asked of chats, very short messages, or questions made here', () => {
         const made = library({ c: [['m', 'user', `${LibraryAsk.FIRST_LINE}\n\nMy question: x`]] });
         expect([...docs, ...made].filter(MeaningIndex.has).map((one: any) => one.text.key)).toEqual(['q', 'r', 't']);
+    });
+
+    it('takes title and prompt into account, in front of the first piece only', () => {
+        const chats = { 'chat:claude:a': { site: 'claude', chatId: 'a', title: 'Baking  bread', marks: {} } };
+        const texts = docs.filter((one: any) => one.text?.chat === 'chat:claude:a').map((one: any) => one.text);
+        const titled = LibraryDocs.build(chats as any, texts);
+        const contexts = MeaningIndex.contexts(titled);
+        expect(contexts.get(doc(titled, 'q').id)).toBe('Baking bread');
+        expect(contexts.get(doc(titled, 'r').id)).toBe('Baking bread\nWhat about this?');
+        expect(MeaningIndex.texts('One. Two.', [{ start: 0, end: 4 }, { start: 5, end: 9 }], 'Baking bread')).toEqual(['Baking bread\nOne.', 'Two.']);
+        // Another title: to be done again.
+        expect(index.knows(doc(docs, 'r'), 'What about this?')).toBe(true);
+        expect(index.knows(doc(titled, 'r'), contexts.get(doc(titled, 'r').id)!)).toBe(false);
+    });
+
+    it('takes the question itself from a prompt that was made here', () => {
+        const made = library({ c: [['m', 'user', LibraryAsk.message('Why is bread heavy?', [])], ['n', 'assistant', 'It needs more time']] });
+        expect(MeaningIndex.contexts(made).get(doc(made, 'n').id)).toBe('Why is bread heavy?');
+    });
+
+    it('moves up what also has some of the words', () => {
+        const near = [{ doc: doc(docs, 'q'), score: 0.5 }, { doc: doc(docs, 't'), score: 0.4 }, { doc: doc(docs, 'r'), score: 0.2 }] as any[];
+        expect(keys(MeaningIndex.closest(near, new Set()))).toEqual(['q', 't']);
+        expect(keys(MeaningIndex.closest(near, new Set(), new Map([[near[1].doc.id, 0.8], [near[2].doc.id, 1]])))).toEqual(['t', 'q']);
     });
 
     it('shows a few per chat, and none that the words have found', () => {
@@ -72,7 +96,15 @@ describe('words and meaning together, for a question', () => {
     const near = (key: string, score: number) => ({ doc: doc(docs, key), score, span: { start: 0, end: 5 } });
     const words = (key: string) => ({ doc: doc(docs, key), score: 1 });
 
-    it('puts what both have found first, whatever their scores', () => {
+    it('lets words that are rare decide, and common ones hardly', () => {
+        const many = library({ ...Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`f${i}`, [[`f${i}`, 'assistant', `A slow thing, number ${i}`] as Message]])),
+            x: [['x', 'assistant', 'Set work_mem higher']], y: [['y', 'assistant', 'Bread needs time']] });
+        const close = [{ doc: doc(many, 'y'), score: 0.45, span: { start: 0, end: 5 } }];
+        expect(keys(LibraryAsk.blend(many, LibraryAsk.find(many, 'work_mem', 1), close))[0]).toBe('x');
+        expect(keys(LibraryAsk.blend(many, LibraryAsk.find(many, 'slow', 1), close))[0]).toBe('y');
+    });
+
+    it('puts what both have found first', () => {
         expect(keys(LibraryAsk.blend(docs, [words('a2'), words('a1')], [near('a1', 0.4)]))).toEqual(['a1', 'a2']);
     });
 

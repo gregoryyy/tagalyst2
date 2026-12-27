@@ -133,7 +133,7 @@ class AskView {
             let room = Number(this.size.value);
             this.chats = LibraryAsk.listChats(this.page.filter(this.page.docs().map(doc => ({ doc, score: 0 }))).map(({ doc }) => doc), hits, room / 2);
             if (this.withChats.checked) room -= this.chats.lines.join('\n').length;
-            this.chosen = LibraryAsk.preselect(sources, room);
+            this.chosen = LibraryAsk.preselect(sources, room, this.byMeaning);
             this.byUser.forEach((checked, id) => { if (checked) this.chosen.add(id); else this.chosen.delete(id); });
             const state = JSON.stringify([question, sources.map(({ doc, text, prompt }) => [doc.id, LibraryDocs.titleOf(doc.chat), text, prompt])]);
             if (state !== this.shown) this.list.replaceChildren(...sources.map(source => this.entry(source)));
