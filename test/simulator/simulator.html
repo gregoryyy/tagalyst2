@@ -3,7 +3,7 @@
   Simulates how a chat site loads and scrolls. How its page is built comes from sites/<site>.json.
   Address: ?n=prompts &batch=turns fetched at a time (0: all) &estimate=px assumed for a turn before it is shown
            &lag=ms from a click in the list until the other chat is shown
-  Chats in the list: ?list=how many more come, ten at a time, when it is scrolled to its end
+  Chats in the list: ?list=how many more come, ten at a time, when it is scrolled to its end &first=number of one that comes before the others
   A new chat (the site's `newChat` address): ?draft=text already in the field &limit=characters it takes
   All text is made up. No code or text of a real site.
 -->
@@ -188,10 +188,12 @@ app.firstElementChild.addEventListener('click', evt => {
 });
 const list = app.firstElementChild;
 let listed = 0;
+const numbers = Array.from({ length: Number(query.get('list') || 0) }, (_, i) => i);
+if (query.get('first')) numbers.unshift(...numbers.splice(Number(query.get('first')), 1));
 const more = () => {
   for (const end = Math.min(listed + 10, Number(query.get('list') || 0)); listed < end; listed++) {
     const link = document.createElement('a');
-    const name = `aaaa${1000 + listed}bbbb`;
+    const name = `aaaa${1000 + numbers[listed]}bbbb`;
     link.href = SITE.path + name;
     link.textContent = `${name} title`;
     link.style.cssText = 'display: block; height: 90px';

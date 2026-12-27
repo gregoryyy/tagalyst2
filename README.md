@@ -76,7 +76,7 @@ Click the extension's icon, then “Open library”. It has the chats of all sit
 ### Getting chats into the library
 
 - **By opening them.** Every chat you open with Tagalyst is saved, as far as the page has loaded it.
-- **Index all … chats** opens the chats of one site one after the other in a window of its own, with 12 to 20 seconds between them, and saves their text and layout. The overview bar then has every message in its place as soon as you open a chat. It finds them in the site's own list; ChatGPT may not list all chats of your projects there. Click “Stop” or close the window to stop; the next time it goes on from there. It never starts by itself. The terms of a site may not allow automated reading, so check them first.
+- **Index all … chats** opens the chats of one site one after the other in a window of its own, with 12 to 20 seconds between them, and saves their text and layout. The overview bar then has every message in its place as soon as you open a chat. It finds them in the site's own list; ChatGPT may not list all chats of your projects there. Click “Stop” or close the window to stop; the next time it goes on from there. Run it again now and then: it opens new chats and those you have continued elsewhere, such as on your phone, and always looks at the first five of the list. It never starts by itself. The terms of a site may not allow automated reading, so check them first.
 - **Add ChatGPT history…** reads the export file from ChatGPT (Settings → Data controls → Export data). For ChatGPT this is faster than indexing, and complete; it does not contain the layout.
 
 **Keep a copy in a folder…** writes every chat as Markdown and JSON to a folder on your disk while the library is open.

@@ -199,7 +199,8 @@ const until = async (read: () => Promise<unknown>, expected: unknown, ms = 10000
         });
     });
 
-    it('reads the chats of a site one by one, stops, and goes on from there', async () => {
+    /** The library beside a simulated Claude, whose chats it can read one by one. */
+    const besideClaude = async (use: (page: any) => Promise<void>) => {
         const run = await launch(simulator.everywhere());
         try {
             const worker = await (await run.browser.waitForTarget((t: any) => t.type() === 'service_worker')).worker();
@@ -210,46 +211,83 @@ const until = async (read: () => Promise<unknown>, expected: unknown, ms = 10000
             await library.goto(`chrome-extension://${run.id}/options/library.html`);
             await library.click('#scope-more');
             const status = () => library.$eval('#read-status', (el: Element) => el.textContent);
-            const start = async () => {
+            const start = async (query = '', prompts = 3) => {
                 await library.bringToFront();
                 const opened = new Promise<any>(resolve => run.browser.once('targetcreated', resolve));
                 await library.click('#index-sites tr[data-site="claude"] button');
                 const page = await (await opened).page();
                 const simulated = simulator.page('claude');
                 // Later addresses have no options: short chats for all.
-                await simulator.serve(page, { ...simulated, html: simulated.html.replace("get('n') || 80", "get('n') || 3") });
+                await simulator.serve(page, { ...simulated, html: simulated.html.replace("get('n') || 80", `get('n') || ${prompts}`) });
                 // The new window cannot be given the simulated page before it loads, so load it again.
-                await page.goto(`${simulated.definition.origin}/chats?list=25`);
+                await page.goto(`${simulated.definition.origin}/chats?list=25${query}`);
                 return page;
             };
             const chats = () => run.options.evaluate(async () => Object.entries<any>(await (globalThis as any).chrome.storage.local.get(null))
                 .filter(([key]) => key.startsWith('chat:claude:')).map(([, chat]) => chat));
 
-            await start();
-            // Two in the list from the start and 25 that come with scrolling.
-            await until(async () => /^Claude: 2 chats indexed\. 25 to go\. Now: \S+ title$/.test(await status()), true, 60000);
-            await library.click('#index-sites tr[data-site="claude"] button');
-            await until(async () => /^Stopped\. \d+ chats indexed\./.test(await status()), true);
-            const all = await chats();
-            expect(all).toHaveLength(27);
-            expect(all.every((chat: any) => chat.title && chat.url)).toBe(true);
-            const read = all.filter((chat: any) => chat.readAt).length;
-            expect(read).toBeGreaterThanOrEqual(2);
-
-            await until(async () => /^27 chats, \d in the index as a whole\./.test(await library.$eval('#chats-summary', (el: Element) => el.textContent)), true);
-            expect(await library.$$eval('#chats-body tr', (els: Element[]) => els.length)).toBe(27);
-            if (process.env.SHOTS) await library.screenshot({ path: `${process.env.SHOTS}/chats.png` });
-
-            await start();
-            await until(async () => new RegExp(`^Claude: 1 chat indexed\\. ${26 - read} to go`).test(await status()), true, 60000);
-            const pages = await run.browser.pages();
-            await pages.find((p: any) => p.url().startsWith('https://claude.ai')).close();
-            await until(async () => /^Its window was closed\./.test(await status()), true);
-            expect(failed).toEqual([]);
+            await use({ run, library, status, start, chats, failed });
         } finally {
             await run.close();
         }
-    }, 100000);
+    };
+
+    it('reads the chats of a site one by one, stops, and goes on from there', () => besideClaude(async ({ run, library, status, start, chats, failed }) => {
+        await start();
+        // Two in the list from the start and 25 that come with scrolling.
+        await until(async () => /^Claude: 2 chats indexed\. 25 to go\. Now: \S+ title$/.test(await status()), true, 60000);
+        await library.click('#index-sites tr[data-site="claude"] button');
+        await until(async () => /^Stopped\. \d+ chats indexed\./.test(await status()), true);
+        const all = await chats();
+        expect(all).toHaveLength(27);
+        expect(all.every((chat: any) => chat.title && chat.url)).toBe(true);
+        const read = all.filter((chat: any) => chat.readAt).length;
+        expect(read).toBeGreaterThanOrEqual(2);
+
+        await until(async () => /^27 chats, \d in the index as a whole\./.test(await library.$eval('#chats-summary', (el: Element) => el.textContent)), true);
+        expect(await library.$$eval('#chats-body tr', (els: Element[]) => els.length)).toBe(27);
+        if (process.env.SHOTS) await library.screenshot({ path: `${process.env.SHOTS}/chats.png` });
+
+        await start();
+        await until(async () => new RegExp(`^Claude: 1 chat indexed \\(1 read again\\)\\. ${26 - Math.max(0, read - 5)} to go`).test(await status()), true, 60000);
+        const pages = await run.browser.pages();
+        await pages.find((p: any) => p.url().startsWith('https://claude.ai')).close();
+        await until(async () => /^Its window was closed\./.test(await status()), true);
+        expect(failed).toEqual([]);
+    }), 100000);
+
+    it('reads chats again that have gone on elsewhere', () => besideClaude(async ({ run, library, status, start, chats, failed }) => {
+        await start();
+        await until(async () => /^Claude: 1 chat indexed\. 26 to go/.test(await status()), true, 60000);
+        await library.click('#index-sites tr[data-site="claude"] button');
+        await until(async () => /^Stopped\./.test(await status()), true);
+        // All are in the index. Then number 20 goes on elsewhere, and the two above it.
+        const before = await run.options.evaluate(async () => {
+            const { storage } = (globalThis as any).chrome;
+            const now = Date.now();
+            const all = Object.entries<any>(await storage.local.get(null)).filter(([key]) => key.startsWith('chat:claude:'));
+            await storage.local.set(Object.fromEntries(all.map(([key, chat]) => [key, { ...chat, readAt: now }])));
+            return now;
+        });
+        const texts = (chat: string) => run.options.evaluate((wanted: string) => new Promise(resolve => {
+            const db = indexedDB.open('tagalyst', 1);
+            db.onsuccess = () => {
+                const found = db.result.transaction('texts').objectStore('texts').index('chat').count(wanted);
+                found.onsuccess = () => { db.result.close(); resolve(found.result); };
+            };
+        }), chat);
+        await start('&first=20', 5);
+        await until(async () => /^Claude: 1 chat indexed \(1 read again\)\. 4 to go/.test(await status()), true, 60000);
+        const later = (await chats()).filter((chat: any) => chat.changedAt > before);
+        expect(later).toHaveLength(3);
+        expect(later.map((chat: any) => chat.chatId)).toContain('aaaa1020bbbb');
+        const [first] = (await chats()).filter((chat: any) => chat.readAt > before);
+        // It had three prompts with their answers.
+        expect(await texts(`chat:claude:${first.chatId}`)).toBe(10);
+        await library.click('#index-sites tr[data-site="claude"] button');
+        await until(async () => /^Stopped\./.test(await status()), true);
+        expect(failed).toEqual([]);
+    }), 100000);
 
     it('is off until the user allows it, and the popup and Options offer it', async () => {
         const run = await launch(ROOT);

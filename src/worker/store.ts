@@ -13,6 +13,8 @@ type StoreCommand =
     | { type: 'chat.update'; chat: ChatRef; change: ValueChange }
     | { type: 'chat.texts'; chat: ChatRef; messages: MessageFacts[]; /** With these, all of the chat is saved. */ complete?: boolean }
     | { type: 'chat.list'; chats: ListedChat[] }
+    /** `order`: all chats of the list, the last used first. `changed`: those that have gone on. */
+    | { type: 'chat.order'; site: string; order: string[]; changed: string[] }
     | { type: 'chat.known'; chat: ChatRef }
     | { type: 'storage.import'; data: unknown; replace: boolean }
     | { type: 'texts.import'; texts: TextRecord[]; replace: boolean }
@@ -77,11 +79,14 @@ class TagalystStore {
         switch (command.type) {
             case 'storage.import': return this.importChats(command.data, command.replace);
             case 'texts.import': return this.importTexts(command.texts, command.replace);
+            case 'chat.order': return this.saveOrder(command.site, command.order, command.changed);
             case 'doc.update': return this.updateDocument(command.label, command.value);
             case 'storage.clear':
                 await this.clearTexts();
                 return tagalystStorage.replace({ [Records.SCHEMA_KEY]: Records.SCHEMA });
-            case 'texts.clear': return this.clearTexts();
+            case 'texts.clear':
+                await this.clearTexts();
+                return this.forgetReading();
             default: throw new Error('Unknown command');
         }
     }
@@ -89,6 +94,13 @@ class TagalystStore {
     private async clearTexts() {
         await this.texts.clear();
         await this.forget();
+    }
+
+    /** Without their texts, chats have to be read again. */
+    private async forgetReading() {
+        const read = Object.entries<ChatRecord>(await tagalystStorage.readAll()).filter(([key, record]) => key.startsWith(Records.PREFIX) && record.readAt);
+        await tagalystStorage.write(Object.fromEntries(read.map(([key, { readAt, changedAt, ...record }]) => [key, record])));
+        return null;
     }
 
     private async config(): Promise<TagalystConfig> {
@@ -185,6 +197,15 @@ class TagalystStore {
                 if (!record.title && typeof title === 'string' && title) record.title = title.slice(0, 300);
             });
         }
+        return null;
+    }
+
+    /** Both at once: without its marks, the order would hide what has gone on. */
+    private async saveOrder(site: string, order: string[], changed: string[]) {
+        const stored = await tagalystStorage.read(changed.map(chatId => Records.keyOf({ site, chatId })));
+        const records = Object.entries<ChatRecord>(stored).filter(([, record]) => record)
+            .map(([key, record]) => [key, { ...record, changedAt: this.now() }]);
+        await tagalystStorage.write({ ...Object.fromEntries(records), [Records.ORDER_PREFIX + site]: order });
         return null;
     }
 

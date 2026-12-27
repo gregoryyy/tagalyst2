@@ -27,7 +27,7 @@ beforeEach(async () => {
             set: async (items: any) => { Object.assign(session, JSON.parse(JSON.stringify(items))); },
         } },
     };
-    store = new TagalystStore({ save: async () => undefined }, () => now);
+    store = new TagalystStore({ save: async () => undefined, clear: async () => undefined }, () => now);
     reader = new ChatReader(api, store, () => now);
 });
 
@@ -61,6 +61,73 @@ describe('ChatReader', () => {
         await reader.start('claude');
         await reader.listed(TAB, list('a', 'b', 'saved'), true, PAGE);
         expect(await reader.state()).toMatchObject({ current: 'b', queue: [] });
+    });
+
+    /** One run over a list; returns what it opened. */
+    const run = async (...ids: string[]) => {
+        now += 1000;
+        opened = [];
+        await reader.start('claude');
+        await reader.listed(TAB, list(...ids), true, PAGE);
+        for (let state = await reader.state(); !state.ended; state = await reader.state()) {
+            now += 10;
+            await read(state.current);
+        }
+        return opened.slice(1).map(url => url.split('/').pop());
+    };
+    const top = ['t1', 't2', 't3', 't4', 't5'];
+
+    it('reads again what has moved up in the list, all above it, and always the first few', async () => {
+        expect(await run(...top, 'a', 'b', 'c', 'd')).toEqual([...top, 'a', 'b', 'c', 'd']);
+        expect(await run(...top, 'a', 'b', 'c', 'd')).toEqual(top);
+        expect(await reader.state()).toMatchObject({ done: 5, again: 5 });
+        // c has gone on, then the others above it. a, b and d are as they were.
+        expect(await run('t1', 't2', 't3', 't4', 't5', 'c', 'a', 'b', 'd')).toEqual([...top, 'c']);
+        expect(await run('t1', 't2', 't3', 't4', 't5', 'c', 'a', 'b', 'd')).toEqual(top);
+        // A new one, too: whatever is above it was used later.
+        expect(await run('t1', 't2', 't3', 't4', 't5', 'c', 'new', 'a', 'b', 'd')).toEqual([...top, 'c', 'new']);
+    });
+
+    it('is not misled by chats that are gone, or that the list did not show the last time', async () => {
+        await run(...top, 'a', 'b', 'c');
+        // b is deleted.
+        expect(await run(...top, 'a', 'c')).toEqual(top);
+        expect(await run(...top, 'a', 'c', 'old')).toEqual([...top, 'old']);
+        // The site stops early this time.
+        expect(await run(...top, 'a')).toEqual(top);
+        expect(await run(...top, 'a', 'c', 'old')).toEqual(top);
+    });
+
+    it('goes by new chats when it has not seen the list before', async () => {
+        for (const chatId of [...top, 'a', 'b']) await store.handle({ type: 'chat.texts', chat: { chatId }, messages: [], complete: true }, PAGE);
+        expect(await run(...top, 'a', 'new', 'b', 'older')).toEqual([...top, 'a', 'new', 'older']);
+    });
+
+    it('still knows after a stop what has gone on, until it is read', async () => {
+        await run(...top, 'a', 'b', 'c');
+        now += 1000;
+        await reader.start('claude');
+        await reader.listed(TAB, list('c', ...top, 'a', 'b'), true, PAGE);
+        await reader.stop();
+        expect(Records.isWhole(await chat('c'))).toBe(false);
+        expect(Records.isWhole(await chat('a'))).toBe(true);
+        now += 1000;
+        // Opened by the user.
+        await store.handle({ type: 'chat.texts', chat: { chatId: 'c' }, messages: [], complete: true }, PAGE);
+        expect(Records.isWhole(await chat('c'))).toBe(true);
+    });
+
+    it('reads all again after their texts were deleted', async () => {
+        await run(...top, 'a', 'b');
+        await store.handle({ type: 'texts.clear' }, { own: true });
+        expect(await chat('a')).toEqual({ site: 'claude', chatId: 'a', url: 'https://claude.ai/chat/a', title: 'About a', marks: {} });
+        expect(await run(...top, 'a', 'b')).toEqual([...top, 'a', 'b']);
+    });
+
+    it('keeps the last order when the site shows no list', async () => {
+        await run(...top, 'a', 'b');
+        expect(await run()).toEqual([]);
+        expect((await tagalystStorage.readAll())['order:claude']).toEqual([...top, 'a', 'b']);
     });
 
     it('ignores other tabs, late answers and a second start', async () => {
