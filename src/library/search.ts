@@ -3,8 +3,8 @@
 /// <reference path="./facets.ts" />
 /// <reference path="../shared/snippets.ts" />
 
-/** `near`: found by its meaning, and the piece of the text that made it so. */
-type LibraryHit = { doc: LibraryDoc; score: number; near?: SnippetSpan };
+/** `near`: found by its meaning, and the piece of the text that made it so. `weak`: that may be chance. */
+type LibraryHit = { doc: LibraryDoc; score: number; near?: SnippetSpan; weak?: boolean };
 /** Chosen values by facet. Within a facet any of them will do; between facets all must fit. */
 type FacetChoice = Record<string, string[]>;
 type FacetCount = { value: string; count: number };
