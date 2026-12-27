@@ -8,7 +8,7 @@ Goal: one place to find everything from ChatGPT, Claude, Gemini and later sites:
 
 | Question | Decision |
 |---|---|
-| Snippets | Adjustable: by paragraphs (default) or a number of characters. Semantic chunks may follow. |
+| Snippets | Adjustable: by paragraphs (default) or a number of characters. The search by meaning has [its own way](#search-by-meaning). |
 | What is searched | Whole chats. Ranking, filters and facets can be changed later. |
 | Sync between computers | None. An import that merges, and a copy in a folder instead. |
 | Tag names | One set for all sites, lower case. |
@@ -149,7 +149,7 @@ A page may read the stored texts of its own chat (`chat.known`; the worker finds
 Off until the user downloads the model in the library, under Index. `src/library/meaning.ts` says what is compared and how, `meaning-worker.ts` runs the model, `meaning-view.ts` keeps everything up to date.
 
 - **Model:** `snowflake-arctic-embed-m-v2.0` (Apache 2.0), 8 bit, 328 MB with its tokenizer, from huggingface.co in a fixed version. A file with another SHA-256 is not kept. The extension may not load code from elsewhere, so the runtime (ONNX Runtime for WebAssembly, MIT) and the tokenizer (Apache 2.0) come with it.
-- **Work:** each message is cut into pieces of about 600 characters, and the model turns each into 768 numbers, of which the first 256 are kept; it is trained for that, and in the test they were as good as all. In front of the first piece go the title of the chat and the prompt it answers, as "wait until it doubles" says little without them. Later pieces stay plain: they may be about something else. That happens while the library is open, newest messages first, with at most half of the processor's threads, and goes on the next time where it stopped. A changed text, title or prompt is done again.
+- **Work:** each message is cut where its topic may change: at each paragraph, together with the heading above it, and between the items of a list, in groups of up to 200 characters. Lines under 60 characters go with the next paragraph, and paragraphs far over 600 are cut. The model turns each into 768 numbers, of which the first 256 are kept; it is trained for that, and in the test they were as good as all. In front of the first piece go the title of the chat and the prompt it answers, as "wait until it doubles" says little without them. Later pieces stay plain: they may be about something else. That happens while the library is open, newest messages first, with at most half of the processor's threads, and goes on the next time where it stopped. A changed text, title or prompt is done again.
 - **Storage:** the database `tagalyst-meaning` has the model and one record per message, 256 bytes per piece. The files of an earlier model are deleted when the library opens. It can be thrown away and made again, so the library page writes it itself, it is in no export, and "Delete texts" empties it too: such numbers tell something about the text.
 - **Search:** the question goes through the model and is compared with every piece. Below 0.2, or 0.6 of the best, nothing is shown; what also has some of the words moves up; nor more than 3 messages per chat and 30 in all.
 - **Memory:** the page takes about 2 GB while the model works. After a minute without work it is ended, which leaves about 0.9 GB, and the next question starts it again in two to three seconds.
@@ -175,7 +175,19 @@ That model, `paraphrase-multilingual-MiniLM-L12-v2`, saw no connection in many o
 
 The search by words finds hardly any of these, as it wants all words. For 20 questions that no chat answers, the list was empty only once and had 9 messages on average, so a list does not mean that something fits. Real chats are longer and their titles can be worse; less is to be expected there.
 
+Up to 0.8.12, paragraphs were joined up to 600 characters, so a piece could be about several things and was close to none of them. Compared with 7 written answers of five or six sections (32 questions) and 10 answers put together from five unrelated texts each (62 questions), all in one library and not used to choose anything:
+
+| Answers about several things, of 94 | Right one first / among the first three | Within the limits of the list |
+|---|---|---|
+| Joined up to 600 characters (0.8.12) | 55 / 68 | 66 |
+| Cut at paragraphs and list items (0.8.13) | 67 / 82 | 86 |
+
+Most of the gain is in the mixed answers. In those written about one subject it is small: 23 instead of 21 of 32 first. The model gets the same amount of text, so it takes about as long; there are more rows to store and compare, and for questions without an answer about one more wrong hit.
+
 Tried and left out:
+
+- Joining neighbouring paragraphs that are close in meaning, at three limits: never better than single paragraphs, mostly worse, and it needs the model twice.
+- The title in front of the later pieces too, or the score of the first piece added to theirs: worse.
 
 - `multilingual-e5-small`: worse in all variants.
 - `paraphrase-multilingual-mpnet-base-v2` (296 MB): between the two.

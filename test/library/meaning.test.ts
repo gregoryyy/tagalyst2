@@ -22,6 +22,31 @@ describe('the pieces of a text', () => {
         expect(covered.match(/code line/g)).toHaveLength(300);
         expect(MeaningIndex.split('---\n\n***')).toEqual([]);
     });
+
+    const parts = (text: string) => MeaningIndex.split(text).map(({ start, end }: any) => text.slice(start, end));
+
+    it('are paragraphs, with the heading above them, so that none is about two things', () => {
+        expect(parts('Here is what matters most for your trip, step by step and in order.\n\n## Money\n\nMany small restaurants take cash only, so bring some along.\n\nTipping is not usual there and causes confusion among the staff.')).toEqual([
+            'Here is what matters most for your trip, step by step and in order.',
+            '## Money\n\nMany small restaurants take cash only, so bring some along.',
+            'Tipping is not usual there and causes confusion among the staff.',
+        ]);
+    });
+
+    it('keep a short lead-in with what follows, but not across a heading', () => {
+        expect(parts('It depends:\n\nCash is needed in small towns.\n\n## Trains\n\nBuy single tickets.')).toEqual([
+            'It depends:\n\nCash is needed in small towns.', '## Trains\n\nBuy single tickets.',
+        ]);
+    });
+
+    it('cut a long list between its items, and leave nested ones with theirs', () => {
+        const item = (name: string) => `- ${name} ${'and more about it '.repeat(7).trim()}`;
+        const text = [item('Trains'), `${item('Money')}\n  - cash`, item('Manners')].join('\n');
+        expect(parts(text)).toEqual([item('Trains'), `${item('Money')}\n  - cash`, item('Manners')]);
+        expect(parts('- milk\n- bread\n- eggs')).toEqual(['- milk\n- bread\n- eggs']);
+        const code = `\`\`\`\n${'- not a list\n'.repeat(30)}\`\`\``;
+        expect(parts(code)).toEqual([code]);
+    });
 });
 
 describe('closeness in meaning', () => {

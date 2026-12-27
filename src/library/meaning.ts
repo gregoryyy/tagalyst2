@@ -1,4 +1,6 @@
 /// <reference path="./documents.ts" />
+/// <reference path="./ask.ts" />
+/// <reference path="../shared/snippets.ts" />
 /// <reference path="../worker/meaning-store.ts" />
 
 /** A message that is close to a question in meaning, and the piece of its text that is closest. */
@@ -7,7 +9,7 @@ type NearHit = { doc: LibraryDoc; score: number; span: SnippetSpan };
 /** The language model. It turns a text into numbers that are alike when texts mean the same, in many languages. */
 const MEANING_MODEL = {
     /** Changes when anything does that makes other numbers. */
-    id: 'arctic-embed-m-v2:q8:1',
+    id: 'arctic-embed-m-v2:q8:2',
     base: 'https://huggingface.co/Snowflake/snowflake-arctic-embed-m-v2.0/resolve/95c2741480856aa9666782eb4afe11959938017f/',
     /** By the names they are stored under. Another model gets other names. */
     files: {
@@ -21,8 +23,12 @@ const MEANING_MODEL = {
 };
 
 const MEANING = {
-    /** Characters of a piece: short enough to be about one thing. */
+    /** Characters of a piece, if a paragraph is much longer. */
     piece: 600,
+    /** A list has often no blank lines, and each of its items may be about something else. */
+    items: 200,
+    /** Shorter paragraphs, like "It depends:", go with the next one. */
+    alone: 60,
     /** Of the title and the prompt that go in front of a message. */
     title: 100,
     prompt: 300,
@@ -93,13 +99,46 @@ class MeaningIndex {
         return spans.map(({ start, end }, i) => (i || !context ? '' : `${context}\n`) + text.slice(start, end));
     }
 
-    /** Whole paragraphs where possible, and nothing much longer than a piece. */
+    /**
+     * Where the topic may change: at each paragraph, with the heading above it, and between the
+     * items of a list. A piece about several things is close to none of them.
+     */
     static split(text: string): SnippetSpan[] {
-        const cut = (part: string) => snippetStrategies.chars.split(part, MEANING.piece) as SnippetSpan[];
-        return (snippetStrategies.logic.split(text, MEANING.piece) as SnippetSpan[])
-            .flatMap(span => (span.end - span.start <= MEANING.piece * 1.5 ? [span]
-                : cut(text.slice(span.start, span.end)).map(part => ({ start: part.start + span.start, end: part.end + span.start }))))
-            .filter(({ start, end }) => /[\p{L}\p{N}]/u.test(text.slice(start, end)));
+        const spans: SnippetSpan[] = [];
+        let heading: number | null = null;
+        let isLeadIn = false;
+        markdownBlocks(text).forEach(({ kind, start, end }) => {
+            if (kind === 'heading') {
+                heading ??= start;
+                isLeadIn = false;
+                return;
+            }
+            const parts = kind === 'text' ? MeaningIndex.items(text, start, end) : [{ start, end }];
+            const pieces = parts.flatMap(part => (part.end - part.start <= MEANING.piece * 1.5 ? [part]
+                : (snippetStrategies.chars.split(text.slice(part.start, part.end), MEANING.piece) as SnippetSpan[])
+                    .map(piece => ({ start: piece.start + part.start, end: piece.end + part.start }))));
+            if (heading !== null) pieces[0].start = heading;
+            else if (isLeadIn) pieces[0].start = spans.pop()!.start;
+            heading = null;
+            spans.push(...pieces);
+            const last = spans[spans.length - 1];
+            isLeadIn = last.end - last.start < MEANING.alone;
+        });
+        return spans.filter(({ start, end }) => /[\p{L}\p{N}]/u.test(text.slice(start, end)));
+    }
+
+    /** A list as groups of whole items, or the text as it is. */
+    private static items(text: string, start: number, end: number): SnippetSpan[] {
+        const starts = [start, ...Array.from(text.slice(start, end).matchAll(/\n(?=([-*+]|\d+[.)])\s)/g), match => start + match.index! + 1)];
+        if (end - start <= MEANING.items || starts.length < 3) return [{ start, end }];
+        const groups: SnippetSpan[] = [];
+        starts.forEach((from, i) => {
+            const to = i + 1 < starts.length ? starts[i + 1] - 1 : end;
+            const last = groups[groups.length - 1];
+            if (last && to - last.start <= MEANING.items) last.end = to;
+            else groups.push({ start: from, end: to });
+        });
+        return groups;
     }
 
     /** One byte per number is enough to compare them. */
