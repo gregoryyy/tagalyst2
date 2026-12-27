@@ -46,7 +46,7 @@ class ReadingView {
         const withTexts = new Set(docs.filter(({ text }) => text).map(({ chatKey }) => chatKey));
         docs.filter(({ kind }) => kind === 'chat').forEach(({ chat, chatKey }) => {
             const counts = sites.get(chat.site);
-            if (counts) counts[!withTexts.has(chatKey) ? 2 : chat.readAt ? 0 : 1] += 1;
+            if (counts) counts[!withTexts.has(chatKey) ? 2 : Records.isWhole(chat) ? 0 : 1] += 1;
         });
         const all = [0, 0, 0];
         sites.forEach((counts, site) => counts.forEach((n, i) => {
@@ -78,8 +78,9 @@ class ReadingView {
         if (!state) return;
         const { label } = SITES[state.site];
         const n = (count: number) => `${count.toLocaleString()} ${count === 1 ? 'chat' : 'chats'}`;
-        const { done, partly, failed, queue, current } = state;
-        const result = `${n(done)} indexed${partly ? ` (${partly.toLocaleString()} only in part)` : ''}${failed ? `, ${failed.toLocaleString()} could not be opened` : ''}.`;
+        const { done, partly, failed, queue, current, again } = state;
+        const parts = [again ? `${again.toLocaleString()} read again` : '', partly ? `${partly.toLocaleString()} only in part` : ''].filter(Boolean).join(', ');
+        const result = `${n(done)} indexed${parts ? ` (${parts})` : ''}${failed ? `, ${failed.toLocaleString()} could not be opened` : ''}.`;
         if (!state.ended && state.phase === 'list') {
             this.status.textContent = `${label}: looking for your chats, ${n(queue.length)} found so far.`;
         } else if (!state.ended) {

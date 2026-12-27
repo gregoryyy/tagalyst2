@@ -20,6 +20,8 @@ type ChatRecord = {
     charCount?: number;
     /** When the whole chat was last saved, from its first message to its last. */
     readAt?: number;
+    /** When the site's list showed that the chat had gone on. */
+    changedAt?: number;
     /** Last change by the user, not last visit. */
     updatedAt?: number;
     marks: Record<string, Mark>;
@@ -93,6 +95,8 @@ namespace Records {
     export const SCHEMA_KEY = '__tagalyst_schema__';
     export const SCHEMA = 3;
     export const PREFIX = 'chat:';
+    /** With the site: ids of its chats in the order of its list. */
+    export const ORDER_PREFIX = 'order:';
     /** In an exported file only. */
     export const TEXTS_KEY = '__tagalyst_texts__';
     /** Ties this library to its folder; not part of a file. */
@@ -191,7 +195,13 @@ namespace Records {
         if (into.createdAt && from.createdAt) merged.createdAt = Math.min(into.createdAt, from.createdAt);
         if (into.updatedAt && from.updatedAt) merged.updatedAt = Math.max(into.updatedAt, from.updatedAt);
         if (into.readAt && from.readAt) merged.readAt = Math.max(into.readAt, from.readAt);
+        if (into.changedAt && from.changedAt) merged.changedAt = Math.max(into.changedAt, from.changedAt);
         return merged as T;
+    }
+
+    /** All of the chat is saved, and it has not gone on since, as far as is known. */
+    export function isWhole({ readAt, changedAt }: ChatRecord) {
+        return !!readAt && !(changedAt && changedAt > readAt);
     }
 
     export function mergeChats(into: ChatRecord | undefined, from: ChatRecord): ChatRecord {
@@ -292,7 +302,7 @@ namespace Records {
                 ...(typeof text === 'string' && typeof by === 'string' ? { snippet: { text, by } } : {}),
             };
         });
-        const record: ChatRecord = { ...clean(value, [...CHAT_FIELDS, 'readAt', 'updatedAt']), site, chatId, marks };
+        const record: ChatRecord = { ...clean(value, [...CHAT_FIELDS, 'readAt', 'changedAt', 'updatedAt']), site, chatId, marks };
         // A link is something to click on: only to the site itself.
         try {
             const url = new URL(value.url);

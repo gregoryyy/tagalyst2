@@ -24,8 +24,8 @@ class ChatsView {
         { name: 'formulas', label: 'Formulas', value: ({ statistics }) => statistics.formulas },
         { name: 'drawings', label: 'Drawings', value: ({ statistics }) => statistics.drawings },
         {
-            name: 'saved', label: 'Indexed', value: ({ doc }) => doc.chat.readAt || 0,
-            show: ({ doc, statistics }) => (doc.chat.readAt ? new Date(doc.chat.readAt).toLocaleDateString() : statistics.messages ? 'in part' : 'no'),
+            name: 'saved', label: 'Indexed', value: ({ doc }) => (Records.isWhole(doc.chat) ? doc.chat.readAt! : 0),
+            show: ({ doc, statistics }) => (Records.isWhole(doc.chat) ? new Date(doc.chat.readAt!).toLocaleDateString() : statistics.messages ? 'in part' : 'no'),
         },
     ];
     private readonly root = document.getElementById('chats')!;
@@ -102,7 +102,7 @@ class ChatsView {
         this.body.replaceChildren(...rows.slice(0, this.shown).map(row => this.row(row)));
         this.more.hidden = rows.length <= this.shown;
         const sum = (field: keyof ChatStatistics) => rows.reduce((total, { statistics }) => total + statistics[field], 0).toLocaleString();
-        const whole = rows.filter(({ doc }) => doc.chat.readAt).length;
+        const whole = rows.filter(({ doc }) => Records.isWhole(doc.chat)).length;
         this.summary.textContent = rows.length
             ? `${rows.length.toLocaleString()} ${rows.length === 1 ? 'chat' : 'chats'}, ${whole.toLocaleString()} in the index as a whole. ${sum('messages')} messages, ${sum('words')} words, ${sum('code')} pieces of code, ${sum('formulas')} formulas, ${sum('drawings')} drawings.`
             : 'No chats yet.';
