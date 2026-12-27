@@ -28,6 +28,8 @@ class OverviewRulerController {
     private scrollTarget: EventTarget | null = null;
     private resizeObserver: ResizeObserver | null = null;
     private expandable = true;
+    /** Height of the bar inside, in px. */
+    private track = 0;
     private layoutFrame: number | null = null;
     private scrollFrame: number | null = null;
     private dragging = false;
@@ -44,11 +46,22 @@ class OverviewRulerController {
     /** `whenKept`: resolves when all that was loaded is saved; false if it isn't. */
     constructor(private readonly index: ThreadIndex, private readonly whenKept: () => Promise<boolean> = async () => false) { }
 
+    /** For when the page changes its height, which it does with every line of an answer. */
+    private readonly pace = new Pace(0.05);
+    private layoutTimer: number | null = null;
+    private readonly onResize = () => {
+        if (this.layoutFrame !== null || this.layoutTimer !== null) return;
+        // Where messages are removed there are few, and their places must be known before they go.
+        const wait = sitePage.removesMessages ? 0 : this.pace.wait;
+        if (wait > 0) this.layoutTimer = window.setTimeout(this.requestLayout, wait);
+        else this.requestLayout();
+    };
     private readonly requestLayout = () => {
-        if (this.layoutFrame !== null) return;
-        this.layoutFrame = requestAnimationFrame(() => {
+        if (this.layoutTimer !== null) clearTimeout(this.layoutTimer);
+        this.layoutTimer = null;
+        this.layoutFrame ??= requestAnimationFrame(() => {
             this.layoutFrame = null;
-            this.layout();
+            this.pace.run(() => this.layout());
         });
     };
     private readonly onScroll = () => {
@@ -81,7 +94,8 @@ class OverviewRulerController {
         this.detach();
         this.endDrag();
         [this.layoutFrame, this.scrollFrame].forEach(id => { if (id !== null) cancelAnimationFrame(id); });
-        this.layoutFrame = this.scrollFrame = null;
+        if (this.layoutTimer !== null) clearTimeout(this.layoutTimer);
+        this.layoutFrame = this.scrollFrame = this.layoutTimer = null;
         this.root?.remove();
         this.root = this.viewportEl = this.layers = null;
         this.targets = [];
@@ -170,7 +184,7 @@ class OverviewRulerController {
         window.addEventListener('resize', this.requestLayout);
         if (typeof ResizeObserver !== 'undefined') {
             // The children catch content that grows without DOM changes, such as images.
-            this.resizeObserver = new ResizeObserver(this.requestLayout);
+            this.resizeObserver = new ResizeObserver(this.onResize);
             [container, ...Array.from(container.children)].forEach(el => this.resizeObserver!.observe(el));
         }
     }
@@ -204,9 +218,12 @@ class OverviewRulerController {
         root.classList.toggle('ext-overview-unnumbered', !this.index.complete);
 
         const highlights = this.highlightMarks(origin);
-        root.style.top = `${bounds.top}px`;
-        root.style.left = `${container.getBoundingClientRect().left + 8}px`;
-        root.style.height = `${trackHeight}px`;
+        const box = { top: bounds.top, left: container.getBoundingClientRect().left + 8, height: trackHeight };
+        Object.entries(box).forEach(([name, value]) => {
+            const wanted = OverviewRulerController.px(value);
+            if (root.style.getPropertyValue(name) !== wanted) root.style.setProperty(name, wanted);
+        });
+        this.track = root.clientHeight;
         this.draw(layers.message, this.promptMarks(yOf, trackHeight), 'message');
         this.draw(layers.highlight, OverviewRulerController.thin(highlights.map(mark => ({ ...mark, y: this.toBar(mark.offset + origin) * trackHeight })), 3), 'highlight');
         this.draw(layers.focus, this.focusMarks(item => Math.min(trackHeight - 6, Math.max(6, yOf(item)))), 'focus');
@@ -300,15 +317,17 @@ class OverviewRulerController {
             viewportEl.style.display = 'none';
             return;
         }
-        const track = root.clientHeight;
+        const { track } = this;
         const from = this.toBar(scroll.top) * track;
         const to = this.toBar(scroll.top + visible) * track;
         const height = Math.max(OverviewRulerController.MIN_VIEWPORT, to - from);
         const room = track - (to - from);
         const ratio = room > 0 ? Math.min(1, Math.max(0, from / room)) : 0;
         viewportEl.style.display = 'block';
-        viewportEl.style.height = `${height}px`;
-        viewportEl.style.top = `${ratio * (track - height)}px`;
+        const wanted = `${Math.round(height)}px`;
+        if (viewportEl.style.height !== wanted) viewportEl.style.height = wanted;
+        // Not `top`: with that, each step of scrolling makes the browser lay out and paint the page again.
+        viewportEl.style.transform = `translateY(${OverviewRulerController.px(ratio * (track - height))})`;
     }
 
     /** A tick per prompt with its number, as far as the bar has room for them. */
@@ -375,6 +394,11 @@ class OverviewRulerController {
         return marks;
     }
 
+    /** As the browser writes it, so that it can be compared. */
+    private static px(value: number) {
+        return `${Math.round(value * 10) / 10}px`;
+    }
+
     /** Drops marks that would overlap the one before. */
     private static thin<T extends { y: number }>(marks: T[], gap: number): T[] {
         let last = -Infinity;
@@ -394,12 +418,14 @@ class OverviewRulerController {
         }
         marks.forEach((mark, i) => {
             const marker = layer.children[i] as HTMLElement;
-            marker.style.top = `${mark.y}px`;
-            marker.dataset.kind = mark.kind || name;
-            if (mark.label) marker.dataset.label = mark.label;
-            else delete marker.dataset.label;
-            if (mark.annotated) marker.dataset.annotated = 'true';
-            else delete marker.dataset.annotated;
+            const top = OverviewRulerController.px(mark.y);
+            if (marker.style.top !== top) marker.style.top = top;
+            const facts = { kind: mark.kind || name, label: mark.label || undefined, annotated: mark.annotated ? 'true' : undefined };
+            Object.entries(facts).forEach(([name, value]) => {
+                if (marker.dataset[name] === value) return;
+                if (value === undefined) delete marker.dataset[name];
+                else marker.dataset[name] = value;
+            });
         });
     }
 

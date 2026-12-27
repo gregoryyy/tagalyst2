@@ -455,7 +455,8 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
         await open('/c/long');
         await until(async () => (await messagesWithToolbar()).length, 1000, 15000);
         await until(() => text('.ext-thread-meta-length'), '500 prompts');
-        await sleep(300);
+        // In a long chat the bar follows the page with a delay of up to two seconds.
+        await sleep(2300);
         const bar = await ruler();
         const height = bar.bottom - bar.top;
         const gaps = (ys: number[]) => Math.min(...ys.slice(1).map((y, i) => y - ys[i]));
@@ -491,6 +492,58 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
             const r = document.querySelector('[data-message-id="l-a400"]')!.getBoundingClientRect();
             return r.top < innerHeight && r.bottom > 0;
         }), true);
+        expect(errors).toEqual([]);
+    });
+
+    it('paints only the toolbars near the view, without moving the chat', async () => {
+        await setStorage({});
+        await open('/c/long');
+        await until(async () => (await messagesWithToolbar()).length, 1000, 15000);
+        await sleep(2300);
+        const state = () => page.evaluate(() => {
+            const rows = Array.from(document.querySelectorAll<HTMLElement>('.ext-toolbar-row'));
+            const inView = rows.filter(row => {
+                const { top, bottom } = row.getBoundingClientRect();
+                return bottom > 0 && top < innerHeight;
+            });
+            return {
+                height: document.querySelector('.scroller')!.scrollHeight,
+                painted: rows.filter(row => (row.querySelector('.ext-toolbar') as HTMLElement).offsetHeight > 0).length,
+                inView: inView.length,
+                missing: inView.filter(row => !(row.querySelector('.ext-toolbar') as HTMLElement).offsetHeight).length,
+            };
+        });
+        const { height } = await state();
+        for (const ratio of [0, 0.3, 0.31, 0.7, 1, 0.5]) {
+            await page.evaluate((r: number) => {
+                const el = document.querySelector('.scroller')!;
+                el.scrollTop = r * (el.scrollHeight - el.clientHeight);
+            }, ratio);
+            await sleep(200);
+            const now = await state();
+            expect(now.height).toBe(height);
+            expect(now.inView).toBeGreaterThan(0);
+            expect(now.missing).toBe(0);
+            expect(now.painted).toBeLessThan(300);
+        }
+
+        // A star shows on the bar at once, also while the page keeps growing.
+        const starred = page.evaluate(`(async () => {
+            const root = ${FIND}('#ext-overview-ruler');
+            const last = document.querySelector('[data-message-id="l-a500"]');
+            const grow = setInterval(() => last.append(Object.assign(document.createElement('p'), { textContent: 'more' })), 30);
+            await new Promise(r => setTimeout(r, 400));
+            const row = Array.from(document.querySelectorAll('.ext-toolbar-row')).find(el => {
+                const { top, bottom } = el.getBoundingClientRect();
+                return top > 150 && bottom < innerHeight - 50;
+            });
+            const start = performance.now();
+            row.querySelector('.ext-focus-button').click();
+            while (!root.querySelector('[data-kind="star"]') && performance.now() - start < 5000) await new Promise(r => setTimeout(r, 10));
+            clearInterval(grow);
+            return performance.now() - start;
+        })()`);
+        expect(await starred).toBeLessThan(1000);
         expect(errors).toEqual([]);
     });
 

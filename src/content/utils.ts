@@ -161,5 +161,38 @@ namespace Utils {
     }
 } // Utils
 
+/**
+ * Keeps work that comes again and again to a share of the time: what takes long, as in a long chat,
+ * is done less often. It only counts; the caller decides what to do with the wait.
+ */
+class Pace {
+    private free = 0;
+    /** Nothing waits longer than this, in ms. */
+    private static readonly MOST = 2000;
+
+    /** `share`: 0.1 for a tenth of the time. */
+    constructor(private readonly share: number) { }
+
+    /** How many ms until the next time. */
+    get wait() {
+        return Math.max(0, this.free - performance.now());
+    }
+
+    run<T>(work: () => T): T {
+        const start = performance.now();
+        try {
+            return work();
+        } finally {
+            this.add(performance.now() - start);
+        }
+    }
+
+    add(ms: number) {
+        const now = performance.now();
+        this.free = Math.min(Math.max(this.free, now) + ms * (1 / this.share - 1), now + Pace.MOST);
+    }
+} // Pace
+
 // Explicitly expose the namespace on globalThis for test side-effects and runtime access.
 (globalThis as any).Utils = Utils;
+(globalThis as any).Pace = Pace;

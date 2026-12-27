@@ -85,6 +85,21 @@ Library page (library/library.ts)
 - Provides text range capture, persistence, and rendering using the CSS Highlight API. It normalizes selections relative to each message, stores highlights/annotations alongside other message metadata, and restores them by creating/deleting named highlights.
 - Exposes a selection palette (Highlight / Annotate / Remove) that appears only when the user selects text inside a single message. Hover tooltips reuse stored annotations, and highlight IDs feed into the overview ruler so marked regions show up in the minimap.
 
+### Long chats
+Gemini and the older pages of ChatGPT keep the whole chat in the page. Three things keep the load low there:
+- `ToolbarController.watch` shows only the toolbars up to 3000 px from the view. The others keep their row and its height (`ext-far`), so the chat doesn't move, but the browser has nothing to paint. This changes only after 2000 px of scrolling, because each change makes the browser lay out the page.
+- `Pace` limits recurring work to a share of the time (rendering and overview 5 % each, page check 2 %), with a wait of at most two seconds. It applies to what the page does. What the user does, such as setting a star, is shown at once. Where the site removes messages from the page (`sitePage.removesMessages`) rendering doesn't wait, or a message could be missed.
+- The box in the overview is moved with `transform`, not `top`.
+
+Measured in Chromium on simulated pages with the whole chat in the page, as the share of time the browser's main thread is busy:
+
+| Prompts | | without extension | 0.8.15 | 0.8.16 |
+|---|---|---|---|---|
+| 300 | scrolling | 14 % | 37 % | 17 % |
+| 300 | an answer is written | 14 % | 42 % | 28 % |
+| 1000 | scrolling | 31 % | 92 % | 40 % |
+| 1000 | an answer is written | 46 % | 93 % | 65 % |
+
 ### OverviewRulerController
 - In a chat that is loaded in parts, each message gets its place on the ruler once and keeps it, because the site keeps correcting the height of the chat. When the whole chat is known, the places follow the length of the texts. `anchors` converts between places and pixels. If places are far off, which happens while the chat is still unknown, all are set anew.
 - Draws the thread index at the scale of the bar: prompt ticks and numbers thinned to what fits, one glyph where several would overlap, a viewport box with a minimum height. Positions are measured only when content or size changes; scrolling moves the box and nothing else.

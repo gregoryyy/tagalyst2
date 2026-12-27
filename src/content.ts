@@ -120,6 +120,7 @@ class PageController {
     private firstMessageId: string | null = null;
     private run = 0;
     private readonly pollMs = 100;
+    private readonly healthPace = new Pace(0.02);
     /** Routes can change while the content stays (thread moved to a project); accept it after this. */
     private readonly staleLimitMs = 3000;
 
@@ -203,7 +204,7 @@ class PageController {
 
     /** Runs with the URL poll: recovers from the site replacing the transcript or its header. */
     checkHealth() {
-        pageHealthService.check();
+        if (!this.healthPace.wait) this.healthPace.run(() => pageHealthService.check());
         if (!this.container) return;
         if (!this.container.isConnected || threadDom.findTranscriptRoot() !== this.container) {
             this.sync();
@@ -294,6 +295,7 @@ const pageController = new PageController();
 const domWatcher = new DomWatcher({
     onChanged: node => DomMessageAdapter.invalidate(node),
     onMutations: () => pageController.onContentChange(),
+    pause: () => threadRenderService.pace.wait,
     onNav: () => { pageController.sync(); },
     onTick: () => {
         pageController.checkHealth();
