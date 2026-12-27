@@ -115,4 +115,4 @@ async function splitSnippets(text: string, { snippetStrategy, snippetSize }: Sni
     return strategy.split(text, Math.max(20, Number(snippetSize) || 300));
 }
 
-Object.assign(globalThis as any, { snippetStrategies, snippetMethod, splitSnippets });
+Object.assign(globalThis as any, { snippetStrategies, snippetMethod, splitSnippets, markdownBlocks });
