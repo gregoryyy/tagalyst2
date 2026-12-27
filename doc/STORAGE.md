@@ -151,7 +151,7 @@ Off until the user downloads the model in the library, under Index. `src/library
 - **Model:** `snowflake-arctic-embed-m-v2.0` (Apache 2.0), 8 bit, 328 MB with its tokenizer, from huggingface.co in a fixed version. A file with another SHA-256 is not kept. The extension may not load code from elsewhere, so the runtime (ONNX Runtime for WebAssembly, MIT) and the tokenizer (Apache 2.0) come with it.
 - **Work:** each message is cut where its topic may change: at each paragraph, together with the heading above it, and between the items of a list, in groups of up to 200 characters. Lines under 60 characters go with the next paragraph, and paragraphs far over 600 are cut. The model turns each into 768 numbers, of which the first 256 are kept; it is trained for that, and in the test they were as good as all. In front of the first piece go the title of the chat and the prompt it answers, as "wait until it doubles" says little without them. Later pieces stay plain: they may be about something else. That happens while the library is open, newest messages first, with at most half of the processor's threads, and goes on the next time where it stopped. A changed text, title or prompt is done again.
 - **Storage:** the database `tagalyst-meaning` has the model and one record per message, 256 bytes per piece. The files of an earlier model are deleted when the library opens. It can be thrown away and made again, so the library page writes it itself, it is in no export, and "Delete texts" empties it too: such numbers tell something about the text.
-- **Search:** the question goes through the model and is compared with every piece. Below 0.2, or 0.6 of the best, nothing is shown; what also has some of the words moves up; nor more than 3 messages per chat and 30 in all.
+- **Search:** the question goes through the model and is compared with every piece. Below 0.2, or 0.6 of the best, nothing is shown; below 0.28 it is under "Weak matches", or under "Nothing is clearly close in meaning" if there is nothing better; what also has some of the words moves up; nor more than 3 messages per chat and 30 in all.
 - **Memory:** the page takes about 2 GB while the model works. After a minute without work it is ended, which leaves about 0.9 GB, and the next question starts it again in two to three seconds.
 - **Threads** need a page isolated from others (`cross_origin_embedder_policy`, `cross_origin_opener_policy` in the manifest), and WebAssembly needs `wasm-unsafe-eval`. Neither allows code from the web.
 
@@ -183,6 +183,15 @@ Up to 0.8.12, paragraphs were joined up to 600 characters, so a piece could be a
 | Cut at paragraphs and list items (0.8.13) | 67 / 82 | 86 |
 
 Most of the gain is in the mixed answers. In those written about one subject it is small: 23 instead of 21 of 32 first. The model gets the same amount of text, so it takes about as long; there are more rows to store and compare, and for questions without an answer about one more wrong hit.
+
+Whether anything fits can only be told roughly. The closeness is higher for a right chat than for the best one of an unanswerable question in 71 of 100 pairs. So weak matches are marked and not hidden. With the line at 0.28, on questions not used to choose it:
+
+| | Nothing clearly close | Right chat above the line / below it |
+|---|---|---|
+| 93 questions that a chat answers | 10, although the right one is in the list | 68 / 18 |
+| 40 questions that no chat answers | 25, rightly | – |
+
+Not better at telling it: how far a score stands out from the rest of the library, the words in common, the question read without its prefix, and the second model named below, which was no better than guessing.
 
 Tried and left out:
 

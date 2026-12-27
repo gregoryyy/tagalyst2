@@ -239,7 +239,7 @@ class LibraryPage {
         const words = LibrarySearch.find(this.docs, query, now);
         const near = this.nearTo(query, words);
         const order = (hits: LibraryHit[]) => LibrarySearch.sort(LibrarySearch.filter(hits, this.choice, now), this.sortBy.value as 'relevance' | 'newest');
-        this.results = [...order(words), ...order(near)];
+        this.results = [...order(words), ...order(near.filter(({ weak }) => !weak)), ...order(near.filter(({ weak }) => weak))];
         this.renderFacets([...words, ...near], now);
         this.render().catch(err => this.fail(err));
     }
@@ -250,7 +250,7 @@ class LibraryPage {
         if (this.near?.query === query) {
             const some = new Map(LibraryAsk.find(this.docs, query, Date.now()).map(({ doc, score }) => [doc.id, score]));
             return MeaningIndex.closest(this.near.hits, new Set(words.map(({ doc }) => doc.id)), some).map(({ doc, score, span }) => ({
-                doc, score: score + ASKING.words * (some.get(doc.id) || 0), near: span,
+                doc, score: score + ASKING.words * (some.get(doc.id) || 0), near: span, weak: score < MEANING.clear,
             }));
         }
         this.meaning.near(query).then(hits => {
@@ -304,19 +304,30 @@ class LibraryPage {
         const cards = await Promise.all(this.results.slice(0, this.shown).map(({ doc, near }) => this.card(doc, query, near ? [] : terms, near)));
         if (run !== this.run || this.editing) return; // a later search was faster
         const n = this.results.filter(({ near }) => !near).length;
-        const near = this.results.length - n;
-        if (near && n < cards.length) {
+        const weak = this.results.filter(hit => hit.weak).length;
+        const close = this.results.length - n - weak;
+        const messages = (count: number) => (count === 1 ? 'A message' : `${count} messages`);
+        const order = this.sortBy.value === 'newest' ? 'newest' : 'closest';
+        const addHead = (at: number, title: string, text: string) => {
+            if (at >= cards.length) return;
             const head = this.make('div', '', 'near-head');
-            head.append(this.make('h2', 'Close in meaning'), this.make('p', `${near === 1 ? 'A message' : `${near} messages`} without all of these words, ${this.sortBy.value === 'newest' ? 'newest' : 'closest'} first.`));
-            cards.splice(n, 0, head);
+            head.append(this.make('h2', title), this.make('p', text));
+            cards.splice(at, 0, head);
+        };
+        // From the end, so that the places stay right.
+        if (weak) {
+            addHead(n + close, close ? 'Weak matches' : 'Nothing is clearly close in meaning',
+                `${messages(weak)} that may have nothing to do with it, ${order} first.`);
         }
+        if (close) addHead(n, 'Close in meaning', `${messages(close)} without all of these words, ${order} first.`);
         this.byId('results').replaceChildren(...cards);
         this.byId('count').textContent = terms.length ? `${n.toLocaleString()} ${n === 1 ? 'result' : 'results'} with ${terms.length === 1 ? 'this word' : 'all of these words'}`
             : 'What you have marked';
         this.byId('count').hidden = !n && !terms.length;
         this.byId('empty').hidden = this.results.length > 0;
         this.byId('empty').textContent = terms.length || Object.values(this.choice).some(values => values.length)
-            ? 'Nothing found. All words must be in a message or in what you added to it. Only chats in the index can be found.'
+            ? `Nothing found. ${terms.length && this.near?.query === query ? 'No message has all of these words, and none is close in meaning.'
+                : 'All words must be in a message or in what you added to it.'} Only chats in the index can be found.`
             : 'Nothing marked yet. Star, tag or highlight something in a chat, and it shows up here.';
         this.byId('more').hidden = this.results.length <= this.shown;
         this.byId<HTMLButtonElement>('copy').disabled = !this.results.length;

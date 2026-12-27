@@ -36,6 +36,8 @@ const MEANING = {
     shortest: 8,
     /** Below this, nothing in common. Measured, see STORAGE.md. */
     least: 0.2,
+    /** From here on it is worth calling it close. Below, right ones and wrong ones look alike. */
+    clear: 0.28,
     /** Also left out: what is much farther than the best. */
     ofBest: 0.6,
     perChat: 3,

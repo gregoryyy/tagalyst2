@@ -662,11 +662,21 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
             await search('ship');
             await sleep(600);
             expect(await results()).toEqual([]);
+            await until(async () => /none is close in meaning/.test(await library.$eval('#empty', (el: Element) => el.textContent)), true);
             await search('nadel');
             await until(async () => (await results()).includes('alpha#a-u1'), true);
             expect(await library.$eval('.near-head h2', (el: Element) => el.textContent)).toBe('Close in meaning');
             expect(await library.$eval('#count', (el: Element) => el.textContent)).toBe('0 results with this word');
             expect((await library.$$('#results mark')).length).toBe(0);
+            // What is less close is still there, and says so.
+            const heads = () => library.$$eval('.near-head h2', (all: Element[]) => all.map(el => el.textContent));
+            const found = await results();
+            expect(await heads()).toEqual(['Close in meaning']);
+            await library.evaluate('MEANING.clear = 2');
+            await search('pin');
+            await until(heads, ['Nothing is clearly close in meaning']);
+            expect(await results()).toEqual(found);
+            await library.evaluate('MEANING.clear = 0.28');
             // What has the word comes first, and only once.
             await search('needle');
             await until(async () => (await results()).length > 0, true);
