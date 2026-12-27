@@ -12,7 +12,9 @@ Bugs / Cleanup
 - Check on the live site whether the source of a Mermaid diagram is in the page while the drawing is shown; if not, copies contain the drawing.
 
 Next
-- Search by meaning, also to choose the excerpts for a question, and semantic chunks ([STORAGE.md](STORAGE.md#snippets)).
+- Semantic chunks: cut a text where its topic changes ([STORAGE.md](STORAGE.md#snippets)). The model for it is there now.
+- Search by meaning: let the graphics card do it, if the first run takes too long on large libraries. That needs a runtime twice as large.
+- Compare the search by meaning with real questions; so far it was measured with made-up ones ([STORAGE.md](STORAGE.md#search-by-meaning)).
 - History import for Claude and Gemini.
 - Read the lists of chats on ChatGPT's project pages, too.
 - Read chats again that have grown elsewhere; now only opening them updates them.
@@ -30,6 +32,7 @@ Moonshots
 Status / Backlog
 
 Done / Current
+- Search by meaning, with a model on the user's computer.
 - Questions to ChatGPT, Claude and Gemini with excerpts from the library.
 - Indexing a site's chats one by one, with their layout, and statistics of all chats.
 - Search and export across chats, documents from messages with one tag (#7, #9), history import, copy in a folder, dark theme, whole-chat export.

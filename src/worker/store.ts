@@ -30,7 +30,9 @@ type CommandSource = { own: true } | { own: false; site: string; origin: string 
 class TagalystStore {
     private queue: Promise<unknown> = Promise.resolve();
 
-    constructor(private readonly texts: Pick<TextStore, 'save' | 'merge' | 'get' | 'ofChat' | 'clear'>, private readonly now = () => Date.now()) { }
+    constructor(private readonly texts: Pick<TextStore, 'save' | 'merge' | 'get' | 'ofChat' | 'clear'>, private readonly now = () => Date.now(),
+        /** Deletes what was made of the texts. */
+        private readonly forget: () => Promise<void> = async () => undefined) { }
 
     handle(command: StoreCommand, source: CommandSource): Promise<unknown> {
         const task = this.queue.then(async () => {
@@ -77,11 +79,16 @@ class TagalystStore {
             case 'texts.import': return this.importTexts(command.texts, command.replace);
             case 'doc.update': return this.updateDocument(command.label, command.value);
             case 'storage.clear':
-                await this.texts.clear();
+                await this.clearTexts();
                 return tagalystStorage.replace({ [Records.SCHEMA_KEY]: Records.SCHEMA });
-            case 'texts.clear': return this.texts.clear();
+            case 'texts.clear': return this.clearTexts();
             default: throw new Error('Unknown command');
         }
+    }
+
+    private async clearTexts() {
+        await this.texts.clear();
+        await this.forget();
     }
 
     private async config(): Promise<TagalystConfig> {
@@ -248,7 +255,7 @@ class TagalystStore {
         const strings: Array<keyof TextRecord> = ['chat', 'key', 'role', 'hash', 'prefix', 'text'];
         const valid = texts.filter(text => text && strings.every(field => typeof text[field] === 'string')
             && text.chat.startsWith(Records.PREFIX) && Number.isFinite(text.savedAt) && Number.isFinite(text.updatedAt));
-        if (replace) await this.texts.clear();
+        if (replace) await this.clearTexts();
         await this.texts.merge(valid);
         await this.describeMarks(valid);
         return { texts: valid.length };

@@ -36,6 +36,8 @@ Service worker (background.ts: optional sites, icon, opening chats)
 
 Library page (library/library.ts)
  ├─ LibraryDocs / LibrarySearch / facets (one list over all sites, search, filters)
+ ├─ MeaningView (search by meaning)
+ │   └─ meaning-worker.ts (the language model, in a worker) and MeaningStore (IndexedDB)
  ├─ AskView, ChatsView, DocumentView (questions, statistics, documents by tag)
  └─ LibrarySources, ReadingView (history import, copy in a folder, reading chats)
 ```

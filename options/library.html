@@ -36,7 +36,7 @@
                 <p id="ask-note"></p>
                 <p id="ask-status" role="status"></p>
                 <h2 id="ask-with">What goes along from your library</h2>
-                <p class="ask-hint">These are not answers. They are excerpts from your saved chats that have words of the question, for the AI to answer from. Uncheck what it should not get.</p>
+                <p class="ask-hint">These are not answers. They are excerpts from your saved chats that may fit the question, for the AI to answer from. Uncheck what it should not get.</p>
                 <div class="ask-bar">
                     <label>Amount <select id="ask-size">
                         <option value="8000">Small</option>
@@ -64,6 +64,13 @@
                     <p id="folder-status" role="status"></p>
                     <input type="file" id="history-file" accept=".zip,.json" multiple hidden>
                 </section>
+                <section id="meaning" aria-label="Search by meaning">
+                    <h2>Search by meaning</h2>
+                    <p>Finds messages that say the same in other words or in another language, for Search and for Ask AI. This needs a language model, a file that is downloaded once from huggingface.co. It then runs on this computer; your chats and questions are not sent anywhere for it.</p>
+                    <button id="meaning-main" type="button"></button>
+                    <button id="meaning-remove" type="button" hidden>Switch off and delete the model</button>
+                    <p id="meaning-status" role="status"></p>
+                </section>
                 <h2>All chats</h2>
                 <p id="chats-summary" role="status">Counting…</p>
                 <div class="chats-table"><table>
@@ -81,7 +88,7 @@
                     </select>
                     <button id="copy" type="button" title="Copy all results with their full text">Copy as Markdown</button>
                 </div>
-                <p id="scope"><span id="scope-text"></span> <button id="scope-more" type="button">Add more chats</button></p>
+                <p id="scope"><span id="scope-text"></span> <button id="scope-more" type="button">Add more chats</button><span id="meaning-hint" hidden> · <button type="button">Search by meaning, too</button></span></p>
                 <p id="folder-paused" hidden><span></span> <button type="button">Go to it</button></p>
                 <p id="count" role="status">Loading…</p>
                 <p id="empty" hidden></p>
@@ -122,6 +129,9 @@
     <script src="library/sources.js"></script>
     <script src="library/document-view.js"></script>
     <script src="library/ask.js"></script>
+    <script src="worker/meaning-store.js"></script>
+    <script src="library/meaning.js"></script>
+    <script src="library/meaning-view.js"></script>
     <script src="library/ask-view.js"></script>
     <script src="library/statistics.js"></script>
     <script src="library/chats-view.js"></script>

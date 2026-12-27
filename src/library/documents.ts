@@ -62,11 +62,13 @@ namespace LibraryDocs {
     }
 
     /** The source of drawings is no text to be found. Positions stay. */
-    export function searchable(text: string) {
+    export function readable(text: string) {
         const blank = (part: string) => ' '.repeat(part.length);
         const cleaned = text.includes('```svg') ? text.replace(/^(`{3,})svg\n[\s\S]*?^\1/gm, blank) : text;
-        return fold(cleaned.includes('](data:') ? cleaned.replace(/\]\(data:[^)]*\)/g, blank) : cleaned);
+        return cleaned.includes('](data:') ? cleaned.replace(/\]\(data:[^)]*\)/g, blank) : cleaned;
     }
+
+    export const searchable = (text: string) => fold(readable(text));
 
     function make(doc: Omit<LibraryDoc, 'fields'>): LibraryDoc {
         const { chat } = doc;
