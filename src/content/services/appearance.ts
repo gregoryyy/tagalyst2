@@ -110,7 +110,7 @@ class PanelRoom {
         const panels = ['ext-top-panels', 'ext-page-controls']
             .map(id => shadowHostService.getById(id)?.getBoundingClientRect()).filter(box => box?.width).map(box => box!.left);
         const rights = ThreadDom.defaultEnumerateMessages(container).slice(-12)
-            .map(el => Math.max(...[sitePage.messageBodies(el)[0], el.querySelector('.ext-toolbar')].map(part => part?.getBoundingClientRect().right || 0)));
+            .map(el => Math.max(...[sitePage.messageBodies(el)[0], el.querySelector('.ext-toolbar-row')].map(part => part?.getBoundingClientRect().right || 0)));
         if (!panels.length || !rights.length) return 0;
         const limit = Math.min(...panels) - PanelRoom.gap;
         const overlap = Math.max(...rights) - limit;

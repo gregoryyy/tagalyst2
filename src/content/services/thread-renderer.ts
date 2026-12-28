@@ -30,6 +30,8 @@ class ThreadRenderService {
     private queued = false;
     private generation = 0;
     private failures = 0;
+    /** For what follows from changes of the page; what the user does is shown at once. */
+    readonly pace = new Pace(0.05);
     private static readonly SEARCH_HIGHLIGHT = 'tagalyst-search';
 
     constructor(
@@ -128,6 +130,9 @@ class ThreadRenderService {
     private async renderOnce(token: number) {
         if (token !== this.generation) return;
         if (!this.container || !this.threadKey) return;
+        let start = performance.now();
+        // Where the site removes messages, none may be missed. There are only a few at a time.
+        const count = () => { if (!sitePage.removesMessages) this.pace.add(performance.now() - start); };
         try {
             const transcript = this.transcriptService.buildTranscript(this.container, this.threadAdapter);
             const searchQuery = this.focusService.getSearchQuery();
@@ -137,7 +142,9 @@ class ThreadRenderService {
                 key: message.adapter.storageKey(this.threadKey!),
             }));
             if (!entries.length) return;
+            count();
             const chat = await this.storageService.readChat(this.threadKey);
+            start = performance.now();
             if (token !== this.generation) return;
             const store: Record<string, MessageValue> = {};
             entries.forEach(({ adapter, key }) => { store[key] = this.storageService.valueOf(chat, adapter); });
@@ -166,6 +173,7 @@ class ThreadRenderService {
                 if (isSearchHit) searchRanges.push(...this.findText(el, searchQuery));
                 this.toolbar.updateBadges(el, this.threadKey!, value, messageAdapter);
             }
+            if (navEnabled) this.toolbar.watch?.(entries.map(({ el }) => el));
             this.threadIndex.items.forEach(({ value }) => value.tags?.forEach(tag => {
                 if (tag) tagCounts.set(tag, (tagCounts.get(tag) || 0) + 1);
             }));
@@ -191,6 +199,7 @@ class ThreadRenderService {
                 this.storageService.relocate(this.threadKey, chat, this.threadIndex.items)
                     .catch(err => console.error('[tagalyst] finding marks failed', err));
             }
+            count();
             await this.syncThreadMetadata();
         } catch (err) {
             this.reportRenderError(err, 'renderOnce');

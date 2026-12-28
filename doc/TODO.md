@@ -21,7 +21,7 @@ Next
 - After the 0.8 versions: remove the keys of schema 2.
 - More sites: a file in `src/sites/` each ([SITES.md](SITES.md)).
 - UI on project overviews. (Issues: #12)
-- Performance tuning under large threads; smooth scroll/navigation and highlight rendering. (Issues: #10)
+- Long chats: the load is measured on simulated pages only ([ARCH.md](ARCH.md#long-chats)); check on the live sites. Many highlights in one long chat are not measured. (Issues: #10)
 
 Moonshots
 - Text-based interface / agent (WebLLM + command API) for organizing content.
@@ -31,6 +31,7 @@ Moonshots
 Status / Backlog
 
 Done / Current
+- Less load in long chats: toolbars far from the view are not painted, and what follows from changes of the page is done less often the longer it takes.
 - Search by meaning, with a model on the user's computer. Long answers are cut where their topic may change.
 - Questions to ChatGPT, Claude and Gemini with excerpts from the library.
 - Indexing a site's chats one by one, with their layout, again when they have gone on elsewhere, and statistics of all chats.

@@ -88,6 +88,15 @@
     overflow: visible;
 }
 
+/* Far from what is in view: keeps its height and costs the browser nothing to paint. */
+.ext-toolbar-row.ext-far {
+    position: static;
+}
+
+.ext-toolbar-row.ext-far > * {
+    display: none !important;
+}
+
 .ext-toolbar button {
     all: unset;
     width: 27px;
@@ -404,8 +413,11 @@
 
 .ext-ruler-viewport {
     position: absolute;
+    top: 0;
     left: -4px;
     right: -4px;
+    /* Moved with each step of scrolling: on a layer of its own, the rest of the page isn't painted again. */
+    will-change: transform;
     box-sizing: border-box;
     border-radius: 12px;
     background: transparent;

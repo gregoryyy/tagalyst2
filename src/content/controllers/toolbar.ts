@@ -131,7 +131,90 @@ class ToolbarController {
         shadowHostService.removeById('ext-page-controls');
         focusController.setPageControls(null);
         document.querySelectorAll('.ext-toolbar-row').forEach(row => row.remove());
+        this.stopWatching();
     }
+
+    /** How far from the view toolbars are shown, in px. */
+    private static readonly NEAR = 3000;
+    /** Changed only after so much scrolling, in px: each change makes the browser lay out the page. */
+    private static readonly STEP = 2000;
+    private shownAt = 0;
+    /** All messages in the page, in order, and those whose toolbars are shown. */
+    private messages: HTMLElement[] = [];
+    private near = new Set<HTMLElement>();
+    private scroller: HTMLElement | null = null;
+    private scrollTarget: EventTarget | null = null;
+    private frame: number | null = null;
+    private get scrollTop() { return this.scroller ? this.scroller.scrollTop : window.scrollY; }
+    private readonly onScroll = () => {
+        if (Math.abs(this.scrollTop - this.shownAt) < ToolbarController.STEP) return;
+        this.frame ??= requestAnimationFrame(() => {
+            this.frame = null;
+            this.showNear();
+        });
+    };
+
+    /**
+     * A long chat has thousands of toolbars, and painting them takes a lot of time although hardly any is
+     * in view. Call with all messages in the page, in order, when they or their places have changed.
+     */
+    watch(messages: HTMLElement[]) {
+        const scroller = ScrollSpace.findScroller(messages[0]?.parentElement || null);
+        if (!this.scrollTarget || scroller !== this.scroller) {
+            this.stopWatching();
+            this.scroller = scroller;
+            this.scrollTarget = scroller || window;
+            this.scrollTarget.addEventListener('scroll', this.onScroll, { passive: true });
+        }
+        this.messages = messages;
+        this.showNear();
+    }
+
+    private stopWatching() {
+        this.scrollTarget?.removeEventListener('scroll', this.onScroll);
+        if (this.frame !== null) cancelAnimationFrame(this.frame);
+        this.frame = this.scroller = this.scrollTarget = null;
+        this.messages = [];
+        this.near.clear();
+    }
+
+    private showNear() {
+        const { messages } = this;
+        this.shownAt = this.scrollTop;
+        const view = this.scroller?.getBoundingClientRect() || { top: 0, bottom: window.innerHeight };
+        const [from, to] = [view.top - ToolbarController.NEAR, view.bottom + ToolbarController.NEAR];
+        let first = 0;
+        for (let end = messages.length; first < end;) {
+            const middle = (first + end) >> 1;
+            if (messages[middle].getBoundingClientRect().bottom < from) first = middle + 1;
+            else end = middle;
+        }
+        const near = new Set<HTMLElement>();
+        for (let i = first; i < messages.length && messages[i].getBoundingClientRect().top <= to; i++) near.add(messages[i]);
+        const rowOf = (el: HTMLElement) => el.querySelector<HTMLElement>('.ext-toolbar-row');
+        const isFar = (row: HTMLElement) => row.classList.contains('ext-far');
+        // Those that were near, and new ones. All are measured before the first is changed.
+        const leaving = (this.near.size ? [...this.near] : messages).concat(this.fresh)
+            .filter(el => !near.has(el) && el.isConnected).map(rowOf)
+            .filter((row): row is HTMLElement => !!row && !isFar(row)).map(row => ({ row, height: row.getBoundingClientRect().height }));
+        near.forEach(el => {
+            const row = rowOf(el);
+            if (!row || !isFar(row)) return;
+            row.classList.remove('ext-far');
+            row.style.height = '';
+        });
+        leaving.forEach(({ row, height }) => {
+            if (!height) return;
+            // The same height, or the chat would move under the reader.
+            row.style.height = `${height}px`;
+            row.classList.add('ext-far');
+        });
+        this.near = near;
+        this.fresh = [];
+    }
+
+    /** Have got their toolbar since the last time. */
+    private fresh: HTMLElement[] = [];
 
     /** Where only a part of the chat is loaded, the first message in the page is not the first of the chat. */
     private scrollToEnd(container: HTMLElement, end: 'start' | 'end') {
@@ -256,6 +339,7 @@ class ToolbarController {
 
         wrap.dataset.threadKey = threadKey;
         el.prepend(row);
+        this.fresh.push(el);
         const adapter = messageMetaRegistry.resolveAdapter(el);
         if (adapter) {
             this.updateMessageLength(adapter);
@@ -292,7 +376,9 @@ class ToolbarController {
             badge.className = 'ext-pair-number';
             wrap.appendChild(badge);
         }
-        badge.textContent = `${pairIndex + 1}.`;
+        // Written again and again, the same number would make the browser lay out the whole chat.
+        const label = `${pairIndex + 1}.`;
+        if (badge.textContent !== label) badge.textContent = label;
     }
 
     /**

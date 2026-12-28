@@ -81,7 +81,7 @@ class ThreadDom {
      */
     static defaultFindTranscriptRoot(): HTMLElement {
         const content = sitePage.contentRoot();
-        const message = sitePage.findMessages(content)[0] || sitePage.findMessages(document)[0];
+        const message = sitePage.firstMessage(content) || sitePage.firstMessage(document);
         return ScrollSpace.findScroller(message?.parentElement || null) || content;
     }
 

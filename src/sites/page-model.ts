@@ -141,6 +141,18 @@ class PageModel {
         return this.active?.name || null;
     }
 
+    /** The first one, without looking at the others: for what is asked all the time. */
+    firstMessage(root: ParentNode): HTMLElement | null {
+        if (this.active) {
+            const first = root.querySelector<HTMLElement>(this.active.select);
+            if (first && PageModel.isShown(first) && !this.isOfPreviousChat(first)) return first;
+            for (const el of Array.from(root.querySelectorAll<HTMLElement>(this.active.select))) {
+                if (PageModel.isShown(el) && !this.isOfPreviousChat(el)) return el;
+            }
+        }
+        return this.findMessages(root)[0] || null;
+    }
+
     /** Messages in document order, without those of a previous chat that the site keeps hidden. */
     findMessages(root: ParentNode): HTMLElement[] {
         const find = (variant: MessagesVariant) => Array.from(root.querySelectorAll<HTMLElement>(variant.select))
@@ -269,6 +281,12 @@ class PageModel {
         return this.site.isAttachment(node);
     }
 
+    /** Messages far from the view are taken out of the page, so there are never many. */
+    get removesMessages() {
+        return !!this.active?.unloads;
+    }
+
+    /** Only a part of the chat may be in the page: messages are removed, or older ones not loaded yet. */
     unloadsMessages(scroller: Element) {
         return scroller.matches(this.site.unloadingScroller);
     }

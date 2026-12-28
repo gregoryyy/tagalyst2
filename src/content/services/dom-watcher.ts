@@ -3,6 +3,8 @@
 
 type DomWatcherHandlers = {
     onMutations: () => void;
+    /** How long to wait at least before the next `onMutations`, in ms. */
+    pause?: () => number;
     /** Called at once for every changed node. */
     onChanged?: (node: Node) => void;
     onNav: () => void;
@@ -48,7 +50,7 @@ class DomWatcher {
             this.mutationTimer = window.setTimeout(() => {
                 this.mutationTimer = null;
                 this.handlers.onMutations();
-            }, this.mutationDelayMs);
+            }, Math.max(this.mutationDelayMs, this.handlers.pause?.() ?? 0));
         });
         this.mutationObserver.observe(container, { childList: true, characterData: true, subtree: true });
     }
