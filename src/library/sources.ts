@@ -108,20 +108,46 @@ class LibrarySources {
 
     /** A history has all of a chat, so it need not be opened to be read. */
     private static async* asWhole(chats: AsyncIterable<ImportedChat | null>) {
-        for await (const chat of chats) yield chat && { ...chat, record: { ...chat.record, readAt: Date.now() } };
+        for await (const chat of chats) yield chat && (chat.inPart ? chat : { ...chat, record: { ...chat.record, readAt: Date.now() } });
+    }
+
+    /** An answer by its letters, which are the same however it was saved. Short ones are no proof. */
+    private static fingerprint(text: string) {
+        const letters = text.slice(0, 600).replace(/[^\p{L}\p{N}]+/gu, '').toLowerCase().slice(0, 100);
+        return letters.length >= 40 ? letters : null;
+    }
+
+    /** Google's list has other ids than the page, so answers that are here already are known by their text. */
+    private async* withoutKnown(chats: AsyncIterable<ImportedChat | null>, total: { known: number }) {
+        const isListed = (key: string) => key.startsWith(HistoryForm.LISTED);
+        let known: Set<string | null> | null = null;
+        const isKnown = (print: string, { site }: ChatRecord) => {
+            known ||= new Set(this.page.content().texts
+                .filter(({ chat, key, role }) => role === 'assistant' && !isListed(key) && chat.startsWith(`${Records.PREFIX}${site}:`))
+                .map(({ text }) => LibrarySources.fingerprint(text)));
+            return known.has(print);
+        };
+        for await (const chat of chats) {
+            const answer = chat?.texts.find(({ key, role }) => role === 'assistant' && isListed(key));
+            const print = answer && LibrarySources.fingerprint(answer.text);
+            if (print && isKnown(print, chat!.record)) total.known += 1;
+            else yield chat;
+        }
     }
 
     private async addHistory(files: File[]): Promise<string> {
-        const total = { chats: 0, messages: 0, skipped: 0 };
+        const total = { chats: 0, messages: 0, skipped: 0, known: 0 };
         for (const file of files) {
-            const part = await this.join(LibrarySources.asWhole(HistoryImport.read(file)), 'history-status');
+            const part = await this.join(LibrarySources.asWhole(this.withoutKnown(HistoryImport.read(file), total)), 'history-status');
             total.chats += part.chats;
             total.messages += part.messages;
             total.skipped += part.skipped;
         }
+        const known = total.known ? ` ${total.known.toLocaleString()} were here already.` : '';
+        if (!total.chats && known) return `Nothing new.${known}`;
         if (!total.chats) throw new Error('No chats were found in this file');
         return `Added ${total.chats.toLocaleString()} chats with ${total.messages.toLocaleString()} messages.`
-            + (total.skipped ? ` ${total.skipped.toLocaleString()} were empty or could not be read.` : '');
+            + (total.skipped ? ` ${total.skipped.toLocaleString()} were empty or could not be read.` : '') + known;
     }
 
     // Folder

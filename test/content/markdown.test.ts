@@ -3,7 +3,7 @@ import { MarkdownSerializer } from '../test-exports';
 const md = (html: string) => {
     const root = document.createElement('div');
     root.innerHTML = html;
-    return new MarkdownSerializer().toMarkdown(root);
+    return new MarkdownSerializer((el: Element) => (globalThis as any).sitePage.isPreformatted(el)).toMarkdown(root);
 };
 
 describe('MarkdownSerializer', () => {

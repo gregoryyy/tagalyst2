@@ -74,19 +74,20 @@ namespace LibraryAsk {
     export function find(docs: LibraryDoc[], question: string, now: number): LibraryHit[] {
         const words = wordsOf(question);
         if (!words.length) return [];
-        const messages = docs.filter(doc => doc.kind === 'message' && doc.fields.text.trim() && !isMade(doc));
+        const messages = docs.filter(doc => doc.kind === 'message' && /\S/.test(LibraryDocs.bodyOf(doc)) && !isMade(doc));
         const fields = Object.keys(ASKING.fields) as LibraryField[];
         const found: Array<{ doc: LibraryDoc; parts: number[]; own: boolean }> = [];
         const having = words.map(() => 0);
         messages.forEach(doc => {
             let own = false;
+            const text = LibraryDocs.textOf(doc);
             const parts = words.map((word, i) => {
                 let part = 0;
                 fields.forEach(field => {
-                    const n = count(doc.fields[field], word);
+                    const n = count(field === 'text' ? text : doc.fields[field], word);
                     if (!n) return;
                     if (field !== 'title' && field !== 'project') own = true;
-                    const length = field === 'text' ? doc.fields.text.length / RANKING.typicalLength : 1;
+                    const length = field === 'text' ? text.length / RANKING.typicalLength : 1;
                     part += ASKING.fields[field] * n / (n + 0.3 + 0.7 * Math.min(length, 4));
                 });
                 if (part) having[i] += 1;

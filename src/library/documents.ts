@@ -11,8 +11,8 @@ type LibraryDoc = {
     mark?: Mark;
     /** Missing if only the mark's snippet is known. */
     text?: TextRecord;
-    /** Lower case, by field, for the search. */
-    fields: Record<LibraryField, string>;
+    /** Lower case, by field, for the search. The text is not here, see `LibraryDocs.textOf`. */
+    fields: Record<Exclude<LibraryField, 'text'>, string>;
     /** Of the last change by the user, or else when the text was first saved. */
     time?: number;
 };
@@ -44,18 +44,22 @@ namespace LibraryDocs {
             if (!site) return;
             const chat = chats[chatKey] || { site, chatId, marks: {} };
             const time = chat.updatedAt ?? byChat.get(chatKey)?.reduce((last, text) => Math.max(last, text.savedAt), 0);
-            docs.push(make({ id: chatKey, kind: 'chat', chatKey, chat, time }));
+            // Shared by all messages of the chat; there can be very many.
+            const title = { title: fold([chat.name, chat.title].filter(Boolean).join('\n')), project: fold(chat.project || '') };
+            const unmarked = { ...title, tags: '', note: '', highlights: '' };
+            const add = (doc: Omit<LibraryDoc, 'fields'>) => docs.push(make(doc, title, unmarked));
+            add({ id: chatKey, kind: 'chat', chatKey, chat, time });
             const ofChat = new Map((byChat.get(chatKey) || []).map(text => [text.key, text]));
             // A message can have two names; its mark goes to the one seen last.
             const marked = new Map<string, [string, Mark]>();
             Object.entries(chat.marks).forEach(([markId, mark]) => {
                 const key = [...mark.keys].reverse().find(name => ofChat.has(name));
                 if (key) marked.set(key, [markId, mark]);
-                else docs.push(make({ id: `${chatKey}#${markId}`, kind: 'message', chatKey, chat, markId, mark, time: mark.updatedAt }));
+                else add({ id: `${chatKey}#${markId}`, kind: 'message', chatKey, chat, markId, mark, time: mark.updatedAt });
             });
             ofChat.forEach((text, key) => {
                 const [markId, mark] = marked.get(key) || [];
-                docs.push(make({ id: `${chatKey}#${key}`, kind: 'message', chatKey, chat, markId, mark, text, time: mark?.updatedAt ?? text.savedAt }));
+                add({ id: `${chatKey}#${key}`, kind: 'message', chatKey, chat, markId, mark, text, time: mark?.updatedAt ?? text.savedAt });
             });
         });
         return docs;
@@ -70,18 +74,18 @@ namespace LibraryDocs {
 
     export const searchable = (text: string) => fold(readable(text));
 
-    function make(doc: Omit<LibraryDoc, 'fields'>): LibraryDoc {
-        const { chat } = doc;
+    /** As `searchable`. Made each time: keeping it would take the memory of all texts once more. */
+    export const textOf = (doc: LibraryDoc) => searchable(bodyOf(doc));
+
+    function make(doc: Omit<LibraryDoc, 'fields'>, ofChat: Pick<LibraryDoc['fields'], 'title' | 'project'>, unmarked: LibraryDoc['fields']): LibraryDoc {
         const value = valueOf(doc as LibraryDoc);
         return {
             ...doc,
-            fields: {
-                title: fold([chat.name, chat.title].filter(Boolean).join('\n')),
-                project: fold(chat.project || ''),
+            fields: Records.isEmpty(value) ? unmarked : {
+                ...ofChat,
                 tags: (value.tags || []).join('\n'),
                 note: fold(value.note || ''),
                 highlights: fold((value.highlights || []).map(h => `${h.text || ''}\n${h.annotation || ''}`).join('\n')),
-                text: searchable(bodyOf(doc as LibraryDoc)),
             },
         };
     }

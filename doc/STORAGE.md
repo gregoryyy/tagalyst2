@@ -1,6 +1,6 @@
 # Shared storage
 
-Status: implemented for ChatGPT, Claude and Gemini, with the library page; the history import for ChatGPT only. It goes with [SITES.md](SITES.md).
+Status: implemented for ChatGPT, Claude and Gemini, with the library page; with a history import for each. It goes with [SITES.md](SITES.md).
 
 Goal: one place to find everything from ChatGPT, Claude, Gemini and later sites: marks, and the text of the chats.
 
@@ -85,12 +85,15 @@ A mark that was deleted on one computer comes back from the other, because the f
 
 ## History from a site's export file
 
-"Add ChatGPT history…" in the library reads the ZIP file from ChatGPT (Settings, Data controls, Export data), or a `conversations.json` from it. `zip.ts` and `history-import.ts` read it as a stream, chat by chat. What a chat looks like in the file is in `src/sites/history-formats.ts`, one reader per site.
+"Add history…" in the library reads the ZIP files that ChatGPT, Claude and Google Takeout give out, or the JSON file from one of them. `zip.ts` and `history-import.ts` read it as a stream, chat by chat. What a chat looks like in the file is in `src/sites/history-formats.ts`, one reader per site.
 
 - It is joined like any import. Marks and newer texts stay; the dates of messages come from the file.
 - All branches of a chat are read. Only messages of the last one get a place.
 - System messages, tool output and hidden messages are left out; pictures become `[Image]`.
-- The reader follows public descriptions of the format and has not been tried with a real file.
+- Claude: the parts of a message that are text; thinking and the use of tools are left out, and files become `[File: name]`. If messages name the one they follow, that makes the order, otherwise their place in the file. The ids are those of the page.
+- Gemini: Takeout has a list of activities, each with a prompt (`title`, after "Prompted "), the answer as HTML and the time. With a link to a chat, entries are joined to it; no description shows that real files have one. Without, each becomes a chat of its own, `activity-<time>`, that can't be opened. In other languages than English the words in front of the prompt stay, as they are not known.
+- An answer from Google's list is left out if a Gemini chat here has one that begins with the same 100 letters. The other way round it isn't checked: chats indexed after the import are there twice.
+- The readers follow public descriptions of the formats and have not been tried with real files. For Gemini the descriptions contradict each other; two of the forms they describe are read.
 
 ## Reading a site's chats one by one
 
@@ -111,7 +114,18 @@ A mark that was deleted on one computer comes back from the other, because the f
 
 ## Size
 
-Measured in December 2026 in a cloud container with made-up texts of 1,500 characters, 24 messages per chat: 72,000 messages (108 million characters) take 161 MB on disk. One search through all of them takes about 0.15 s, and choosing excerpts for a question 0.6 s. The library page then uses about 560 MB of memory, which is the first limit to be reached. With `unlimitedStorage` the database may use the free disk. Texts in other scripts than Latin take more.
+Measured in December 2026 in a cloud container with made-up texts of 1,500 characters, 24 messages per chat: 72,000 messages (108 million characters) take 161 MB on disk. It takes 0.2 to 0.4 s until the results of a search are shown, and 0.5 to 0.6 s to choose excerpts for a question. With `unlimitedStorage` the database may use the free disk. Texts in other scripts than Latin take more.
+
+Memory of the library page with these 72,000 messages:
+
+| | 0.8.16 | 0.8.17 |
+|---|---|---|
+| Kept by the page (JavaScript) | 279 MB | 163 MB |
+| Its process at rest | 333 MB | 203 MB |
+| At most while it opens | 465 to 581 MB | 341 to 381 MB |
+| At most when the user comes back to it | 644 to 680 MB | 211 MB |
+
+Before, each text was kept a second time in lower case, and everything was read again at each return. Now the lower case is made during the search. It still grows with the number of messages.
 
 So the search has no index of words: going through the texts is fast enough. Statistics are counted when they are shown, and not stored.
 
@@ -157,7 +171,7 @@ Off until the user downloads the model in the library, under Index. `src/library
 - **Work:** each message is cut where its topic may change: at each paragraph, together with the heading above it, and between the items of a list, in groups of up to 200 characters. Lines under 60 characters go with the next paragraph, and paragraphs far over 600 are cut. The model turns each into 768 numbers, of which the first 256 are kept; it is trained for that, and in the test they were as good as all. In front of the first piece go the title of the chat and the prompt it answers, as "wait until it doubles" says little without them. Later pieces stay plain: they may be about something else. That happens while the library is open, newest messages first, with at most half of the processor's threads, and goes on the next time where it stopped. A changed text, title or prompt is done again.
 - **Storage:** the database `tagalyst-meaning` has the model and one record per message, 256 bytes per piece. The files of an earlier model are deleted when the library opens. It can be thrown away and made again, so the library page writes it itself, it is in no export, and "Delete texts" empties it too: such numbers tell something about the text.
 - **Search:** the question goes through the model and is compared with every piece. Below 0.2, or 0.6 of the best, nothing is shown; below 0.28 it is under "Weak matches", or under "Nothing is clearly close in meaning" if there is nothing better; what also has some of the words moves up; nor more than 3 messages per chat and 30 in all.
-- **Memory:** the page takes about 2 GB while the model works. After a minute without work it is ended, which leaves about 0.9 GB, and the next question starts it again in two to three seconds.
+- **Memory:** the page takes about 490 MB while the model works, 720 MB for a moment while it starts, and after a minute without work it is ended, which leaves about 90 MB; the next question starts it again in two to three seconds. Up to 0.8.16 it was 1,240 MB while working and 1,330 MB at the start, because the runtime read the model by holding it three times. `model-parts.ts` now gives it a description that says where in the file the weights are, so each is copied once to its place. The numbers it makes are the same. Measured with an empty library, as memory of the process that is not backed by files.
 - **Threads** need a page isolated from others (`cross_origin_embedder_policy`, `cross_origin_opener_policy` in the manifest), and WebAssembly needs `wasm-unsafe-eval`. Neither allows code from the web.
 
 Measured in December 2026 with made-up chats and questions, English and German. 55 questions share few words with the text they are about, 7 are exact terms. The chats have a title, a prompt and a short answer; 50 are about the questions, 50 about other things, and 500 have paragraphs of software documentation. The values were chosen with other questions (69, about the other 50 chats); these were only used to check.
@@ -241,6 +255,6 @@ Tried and left out:
 - Tags, notes and stars can be changed there; the changes go through the worker like all others.
 - Markdown from chats is drawn. HTML in it stays text, diagrams and SVG are shown as pictures so that no script in them can run, and pictures from the web are only links.
 
-**Without an index.** The page reads all texts when it opens and goes through them for each search. With 40,000 made-up messages (about 32 MB of text) in a headless browser a search took about 0.15 s. An index follows if this is too slow with real data.
+**Without an index.** The page reads all texts when it opens and goes through them for each search. The worker notes under `texts:<chat>` in `chrome.storage.session` which chats got new texts; when the user comes back to the page, it reads only those again. An index follows if this is too slow with real data.
 
 **Opening a hit.** The worker shows the chat in its tab, or in a new one, and passes on the message's keys and the places of its neighbours. `src/content/services/jump.ts` scrolls there. In a chat that loads only a part of itself it judges the distance by the neighbours, or goes upwards if it knows none. It stops when the user scrolls, clicks or types, and says so if the message is not there.

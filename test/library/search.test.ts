@@ -109,7 +109,7 @@ describe('facets', () => {
     });
 
     it('takes a new facet as one entry', () => {
-        libraryFacets.push({ name: 'size', label: 'Size', values: (doc: any) => [doc.fields.text.length > 3 ? 'big' : 'small'] });
+        libraryFacets.push({ name: 'size', label: 'Size', values: (doc: any) => [LibraryDocs.bodyOf(doc).length > 3 ? 'big' : 'small'] });
         try {
             expect(counts('size')).toEqual(['big 3']);
         } finally {

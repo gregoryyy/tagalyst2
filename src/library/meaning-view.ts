@@ -19,7 +19,7 @@ class MeaningView {
     private files: Record<string, Blob> | null = null;
     private download: AbortController | null = null;
     private worker: Promise<(request: object) => Promise<any>> | null = null;
-    /** Without work for this long, the model gives back its memory, about 2 GB. */
+    /** Without work for this long, the model gives back its memory, about 450 MB. */
     private static readonly restMs = 60000;
     private rest: ReturnType<typeof setTimeout> | undefined;
     private asked = 0;

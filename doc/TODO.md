@@ -9,15 +9,14 @@ Bugs / Cleanup
 - Save a page of Gemini again with 0.8.6 or later, which keeps the layout.
 - Try “Index all … chats” on the live sites: whether the lists load to the end (Claude's page `/chats` has not been seen yet), whether chats load in a window that is not in front, and whether 12 to 20 seconds between chats are enough.
 - Continue a few chats on another device, run “Index all … chats” again, and see whether just these are read again. It relies on the sites listing the last used chat first.
-- Try the history import with a real export file from ChatGPT.
+- Try the history import with real files from ChatGPT, Claude and Google Takeout.
 - Check on the live site whether the source of a Mermaid diagram is in the page while the drawing is shown; if not, copies contain the drawing.
 
 Next
 - Search by meaning: let the graphics card do it, if the first run takes too long on large libraries. That needs a runtime twice as large.
 - Compare the search by meaning with real questions; so far it was measured with made-up ones ([STORAGE.md](STORAGE.md#search-by-meaning)).
-- History import for Claude and Gemini.
 - Read the lists of chats on ChatGPT's project pages, too.
-- The library page holds all texts in memory. Load them in parts if that gets too much.
+- The library page still holds one copy of all texts in memory, about 160 MB for 72,000 messages ([STORAGE.md](STORAGE.md#size)). To need less, it would have to search in the database, which is slower.
 - After the 0.8 versions: remove the keys of schema 2.
 - More sites: a file in `src/sites/` each ([SITES.md](SITES.md)).
 - UI on project overviews. (Issues: #12)
@@ -31,6 +30,8 @@ Moonshots
 Status / Backlog
 
 Done / Current
+- Less memory: the library page holds each text once and fetches only chats with new texts, and the language model is no longer held three times.
+- History import for Claude and Gemini.
 - Less load in long chats: toolbars far from the view are not painted, and what follows from changes of the page is done less often the longer it takes.
 - Search by meaning, with a model on the user's computer. Long answers are cut where their topic may change.
 - Questions to ChatGPT, Claude and Gemini with excerpts from the library.

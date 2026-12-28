@@ -12,7 +12,7 @@ declare function importScripts(...paths: string[]): void;
         'worker/text-store.js', 'worker/meaning-store.js', 'worker/store.js', 'worker/reader.js');
     const api = (globalThis as any).chrome;
     const meaning = new MeaningStore();
-    const store = new TagalystStore(new TextStore(), undefined, () => meaning.clearPieces());
+    const store = new TagalystStore(new TextStore(), undefined, () => meaning.clearPieces(), TextNews.tell);
     const reader = new ChatReader(api, store);
 
     const sourceOf = (sender: any): CommandSource | null => {

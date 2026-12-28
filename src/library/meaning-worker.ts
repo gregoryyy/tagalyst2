@@ -1,3 +1,5 @@
+/// <reference path="./model-parts.ts" />
+
 /**
  * Runs the language model, away from the page so that it stays quick. A worker of its own:
  * nothing here may collide with the names of the library page.
@@ -10,6 +12,7 @@
     const DIMS = 256;
     const scope = globalThis as any;
     const vendor = (name: string) => new URL(`../vendor/${name}`, scope.location.href).href;
+    scope.importScripts('model-parts.js');
     let ort: any;
     let tokenizer: any;
     let session: any;
@@ -21,7 +24,12 @@
         ort.env.wasm.wasmPaths = vendor('');
         ort.env.wasm.numThreads = scope.crossOriginIsolated ? threads : 1;
         tokenizer = new Tokenizer(JSON.parse(await description.text()), { unk_token: '<unk>' });
-        session = await ort.InferenceSession.create(new Uint8Array(await model.arrayBuffer()), { executionProviders: ['wasm'] });
+        const bytes = new Uint8Array(await model.arrayBuffer());
+        session = await ort.InferenceSession.create(ModelParts.describe(bytes, 'weights'), {
+            executionProviders: ['wasm'], externalData: [{ path: 'weights', data: bytes }],
+        });
+        // Now they are where the runtime needs them. Left alone, this copy could stay for a long time.
+        (bytes.buffer as any).transfer?.(0);
     }
 
     /** One row of length 1. */

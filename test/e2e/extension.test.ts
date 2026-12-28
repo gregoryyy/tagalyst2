@@ -23,17 +23,17 @@ const zip = (files: Record<string, string>): Buffer => {
         const head = Buffer.alloc(30);
         head.writeUInt32LE(0x04034b50, 0);
         head.writeUInt16LE(8, 8);
-        head.writeUInt16LE(name.length, 26);
+        head.writeUInt16LE(Buffer.byteLength(name), 26);
         const entry = Buffer.alloc(46);
         entry.writeUInt32LE(0x02014b50, 0);
         entry.writeUInt16LE(8, 10);
         entry.writeUInt32LE(data.length, 20);
-        entry.writeUInt32LE(content.length, 24);
-        entry.writeUInt16LE(name.length, 28);
+        entry.writeUInt32LE(Buffer.byteLength(content), 24);
+        entry.writeUInt16LE(Buffer.byteLength(name), 28);
         entry.writeUInt32LE(offset, 42);
         parts.push(head, Buffer.from(name), data);
         list.push(entry, Buffer.from(name));
-        offset += 30 + name.length + data.length;
+        offset += 30 + Buffer.byteLength(name) + data.length;
     });
     const end = Buffer.alloc(22);
     end.writeUInt32LE(0x06054b50, 0);
@@ -786,6 +786,98 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
             expect(await mark('old', 'o-a1')).toMatchObject({ tags: ['foo'], role: 'assistant', snippet: { text: 'About \\(x^2\\)' } });
             expect((await chat('old'))).toMatchObject({ title: 'old from history', url: 'https://chatgpt.com/c/old', promptCount: 1 });
             expect((await chat('alpha')).title).toBe('alpha title');
+            expect(failed).toEqual([]);
+        } finally {
+            await library.close();
+        }
+    });
+
+    it('adds what Claude and Google give out, and of Gemini only what is not here yet', async () => {
+        await setStorage({});
+        const send = (command: object) => options.evaluate((c: any) => (globalThis as any).chrome.runtime.sendMessage(c), command);
+        await send({ type: 'texts.clear' });
+        const answer = 'Bread rises because yeast makes gas, and the dough holds it while it is warm.';
+        await send({ type: 'texts.import', replace: false, texts: [{
+            chat: 'chat:gemini:0123456789abcdef', key: 'r_1:assistant', role: 'assistant', text: `**${answer}**`, hash: '', prefix: '', lasting: true, savedAt: 1, updatedAt: 1,
+        }] });
+        const claude = path.join(profile, 'claude.zip');
+        fs.writeFileSync(claude, zip({ 'users.json': '[]', 'conversations.json': JSON.stringify([{
+            uuid: 'cl1', name: 'About boats', created_at: '2026-01-02T03:00:00Z', chat_messages: [
+                { uuid: 'q', sender: 'human', text: '', content: [{ type: 'text', text: 'How to mend a hull?' }], created_at: '2026-01-02T03:00:00Z' },
+                { uuid: 'r', sender: 'assistant', text: '', content: [{ type: 'thinking', thinking: 'zeppelin' }, { type: 'text', text: 'With *epoxy*.' }], created_at: '2026-01-02T03:00:01Z' },
+            ],
+        }]) }));
+        const entry = (title: string, html: string, second: number) => ({
+            header: 'Gemini Apps', products: ['Gemini Apps'], title, time: `2026-02-02T03:00:0${second}.000Z`, safeHtmlItem: [{ html }],
+        });
+        const takeout = path.join(profile, 'takeout.zip');
+        fs.writeFileSync(takeout, zip({ 'Takeout/Meine Aktivitäten/Gemini-Apps/MeineAktivitäten.json': JSON.stringify([
+            entry('Prompted why does bread rise', `<p>${answer}</p>`, 1), entry('Prompted what is tar', '<p>A dark <b>liquid</b> from epoxy times.</p><img src="https://example.com/x.png">', 2),
+        ]) }));
+        const pages = path.join(profile, 'pages.zip');
+        fs.writeFileSync(pages, zip({ 'Takeout/My Activity/Gemini Apps/MyActivity.html': '<html></html>' }));
+        const { library, failed, search, results } = await openLibrary();
+        try {
+            const status = () => library.$eval('#history-status', (el: Element) => el.textContent);
+            await (await library.$('#history-file')).uploadFile(claude, takeout);
+            await until(status, 'Added 2 chats with 4 messages. 1 were here already.');
+            await search('epoxy');
+            const time = Date.UTC(2026, 1, 2, 3, 0, 2);
+            await until(async () => (await results()).sort(), ['chat:claude:cl1#r', `chat:gemini:activity-${time}#activity-${time}:assistant`]);
+            await search('zeppelin');
+            await until(results, []);
+            // Without its address the text is still here.
+            await search('liquid');
+            await until(async () => (await results()).length, 1);
+            await library.click('article .open');
+            await until(() => library.$eval('#status', (el: Element) => /does not say which chat/.test(el.textContent!)), true);
+            failed.splice(0, failed.length, ...failed.filter(text => !/which chat|JSHandle/.test(text)));
+            expect(failed).toEqual([]);
+            await (await library.$('#history-file')).uploadFile(pages);
+            await until(async () => /Choose JSON/.test((await status())!), true);
+        } finally {
+            await library.close();
+        }
+    });
+
+    it('fetches only the chats with new texts when the user comes back to the library', async () => {
+        const send = (command: object) => options.evaluate((c: any) => (globalThis as any).chrome.runtime.sendMessage(c), command);
+        await setStorage({});
+        await send({ type: 'texts.clear' });
+        const add = (chat: string, key: string, text: string, updatedAt = 1) => send({ type: 'texts.import', replace: false, texts: [{
+            chat: `chat:chatgpt:${chat}`, key, role: 'assistant', text, hash: '', prefix: '', lasting: true, savedAt: 1, updatedAt,
+        }] });
+        await add('one', 'a', 'first zebra');
+        await add('two', 'b', 'second zebra');
+        const { library, failed, search, results } = await openLibrary();
+        try {
+            await search('zebra');
+            await until(async () => (await results()).sort(), ['one#a', 'two#b']);
+            await library.evaluate(() => {
+                const scope = globalThis as any;
+                scope.reads = [];
+                ['all', 'ofChat'].forEach(name => {
+                    const read = scope.TextStore.prototype[name];
+                    scope.TextStore.prototype[name] = function (...args: any[]) { scope.reads.push([name, ...args].join(' ')); return read.apply(this, args); };
+                });
+            });
+            const comeBack = async () => {
+                await sleep(2100);
+                await library.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+            };
+            const reads = () => library.evaluate(() => (globalThis as any).reads);
+            await comeBack();
+            await sleep(300);
+            expect(await reads()).toEqual([]);
+            await add('two', 'b', 'second giraffe', 2);
+            await add('three', 'c', 'third zebra');
+            await comeBack();
+            await until(async () => (await results()).sort(), ['one#a', 'three#c']);
+            expect((await reads()).sort()).toEqual(['ofChat chat:chatgpt:three', 'ofChat chat:chatgpt:two']);
+            await send({ type: 'texts.clear' });
+            await comeBack();
+            await until(results, []);
+            expect((await reads()).slice(2)).toEqual(['all']);
             expect(failed).toEqual([]);
         } finally {
             await library.close();
