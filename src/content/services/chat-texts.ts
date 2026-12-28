@@ -15,6 +15,7 @@ class ChatTextService {
     /** The store knows that it has the whole chat. */
     private saidComplete = false;
     private threadKey = '';
+    private last: [string, ChatRecord | null, boolean] | null = null;
     /** What was saved of each message, to send only what is new. */
     private readonly sent = new Map<string, string>();
 
@@ -24,6 +25,7 @@ class ChatTextService {
     schedule(threadKey: string, chat: ChatRecord | null, keepTexts: boolean) {
         if (threadKey !== this.threadKey) this.reset();
         this.threadKey = threadKey;
+        this.last = [threadKey, chat, keepTexts];
         if (this.timer) clearTimeout(this.timer);
         const run = ++this.run;
         this.timer = window.setTimeout(() => {
@@ -32,6 +34,11 @@ class ChatTextService {
             this.capture(run, chat, keepTexts).catch(err => console.error('[tagalyst] saving texts failed', err))
                 .finally(() => { this.working -= 1; });
         }, ChatTextService.quietMs);
+    }
+
+    /** Call when a message goes on: its text is not to be saved yet. */
+    postpone() {
+        if (this.last) this.schedule(...this.last);
     }
 
     /** Everything seen so far is saved. */
@@ -55,6 +62,7 @@ class ChatTextService {
         if (this.timer) clearTimeout(this.timer);
         this.timer = null;
         this.threadKey = '';
+        this.last = null;
         this.sent.clear();
         this.saidComplete = false;
     }

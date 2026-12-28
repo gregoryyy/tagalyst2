@@ -167,11 +167,9 @@ namespace Utils {
  */
 class Pace {
     private free = 0;
-    /** Nothing waits longer than this, in ms. */
-    private static readonly MOST = 2000;
 
-    /** `share`: 0.1 for a tenth of the time. */
-    constructor(private readonly share: number) { }
+    /** `share`: 0.1 for a tenth of the time. `most`: nothing waits longer than this, in ms. */
+    constructor(private readonly share: number, private readonly most = 2000) { }
 
     /** How many ms until the next time. */
     get wait() {
@@ -189,7 +187,7 @@ class Pace {
 
     add(ms: number) {
         const now = performance.now();
-        this.free = Math.min(Math.max(this.free, now) + ms * (1 / this.share - 1), now + Pace.MOST);
+        this.free = Math.min(Math.max(this.free, now) + ms * (1 / this.share - 1), now + this.most);
     }
 } // Pace
 

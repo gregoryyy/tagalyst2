@@ -120,7 +120,7 @@ class PageController {
     private firstMessageId: string | null = null;
     private run = 0;
     private readonly pollMs = 100;
-    private readonly healthPace = new Pace(0.02);
+    private readonly healthPace = new Pace(0.005, 10000);
     /** Routes can change while the content stays (thread moved to a project); accept it after this. */
     private readonly staleLimitMs = 3000;
 
@@ -180,6 +180,7 @@ class PageController {
     }
 
     onContentChange() {
+        if (threadRenderService.followAnswer()) return;
         this.ensureMetadataHeader();
         requestRender();
     }
@@ -293,7 +294,7 @@ const pageHealthService = new PageHealthService(() => pageController.isMounted);
 pageHealthService.listen();
 const pageController = new PageController();
 const domWatcher = new DomWatcher({
-    onChanged: node => DomMessageAdapter.invalidate(node),
+    onChanged: node => threadRenderService.noteChange(DomMessageAdapter.invalidate(node)),
     onMutations: () => pageController.onContentChange(),
     pause: () => threadRenderService.pace.wait,
     onNav: () => { pageController.sync(); },

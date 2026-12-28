@@ -547,6 +547,42 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
         expect(errors).toEqual([]);
     });
 
+    it('follows an answer while it is written in a long chat, and saves all of it', async () => {
+        await setStorage({});
+        await options.evaluate(() => (globalThis as any).chrome.runtime.sendMessage({ type: 'texts.clear' }));
+        await open('/c/long');
+        await until(async () => (await messagesWithToolbar()).length, 1000, 15000);
+        await sleep(2300);
+        const badge = () => page.evaluate(() => document.querySelector('[data-message-id="l-a500"] .ext-message-length')!.textContent);
+        const lengths = [await badge()];
+        for (let i = 0; i < 4; i++) {
+            await page.evaluate(async () => {
+                const last = document.querySelector('[data-message-id="l-a500"] .markdown')!;
+                const p = document.createElement('p');
+                last.append(p);
+                for (let n = 0; n < 30; n++) {
+                    p.append(' some more words');
+                    await new Promise(r => setTimeout(r, 25));
+                }
+            });
+            lengths.push(await badge());
+        }
+        expect(new Set(lengths).size).toBeGreaterThan(3);
+        await page.evaluate(() => document.querySelector('[data-message-id="l-a500"] .markdown')!.append(Object.assign(document.createElement('p'), { textContent: 'the end' })));
+        await until(async () => (await texts()).find(({ key }) => key === 'l-a500')?.text.slice(-24), 'some more words\n\nthe end', 15000);
+        // The next prompt gets its toolbar and number.
+        await page.evaluate(() => {
+            const [prompt] = Array.from(document.querySelectorAll('[data-message-id="l-u500"]'));
+            const next = prompt.cloneNode(true) as HTMLElement;
+            next.dataset.messageId = 'l-u501';
+            next.querySelectorAll('.ext-toolbar-row').forEach(el => el.remove());
+            document.querySelector('[data-message-id="l-a500"]')!.after(next);
+        });
+        await until(() => page.evaluate(() => document.querySelector('[data-message-id="l-u501"] .ext-pair-number')?.textContent), '501.');
+        await until(() => text('.ext-thread-meta-length'), '501 prompts');
+        expect(errors).toEqual([]);
+    });
+
     it('keeps the text of opened chats for the library, and describes old marks', async () => {
         const send = (command: object) => options.evaluate((c: any) => (globalThis as any).chrome.runtime.sendMessage(c), command);
         await setStorage({ '-c-alpha:a-a1': { starred: true } });

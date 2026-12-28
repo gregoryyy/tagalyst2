@@ -85,6 +85,11 @@ class OverviewRulerController {
         return this.root!;
     }
 
+    /** Call when a message has got longer. */
+    follow() {
+        if (this.root?.isConnected) this.requestLayout();
+    }
+
     /** Call after the thread index has changed. */
     update(container: HTMLElement) {
         this.ensure(container);
@@ -98,6 +103,7 @@ class OverviewRulerController {
         this.layoutFrame = this.scrollFrame = this.layoutTimer = null;
         this.root?.remove();
         this.root = this.viewportEl = this.layers = null;
+        this.track = 0;
         this.targets = [];
         this.places.clear();
         this.anchors = [];
@@ -207,27 +213,26 @@ class OverviewRulerController {
         const trackHeight = bounds.bottom - bounds.top;
         const contentHeight = scroll.height;
         const { origin } = scroll;
-        const measured = new Map<string, number>();
-        for (const item of this.index.items) {
-            if (!item.mounted || !item.adapter.element.isConnected) continue;
-            measured.set(item.key, scroll.offsetOf(item.adapter.element));
-        }
-        this.index.place(measured);
+        this.index.place(this.index.measureOffsets(scroll));
         this.arrange(contentHeight, origin);
         const yOf = (item: IndexedMessage) => (this.places.get(item.key) ?? this.toBar(item.offset! + origin)) * trackHeight;
         root.classList.toggle('ext-overview-unnumbered', !this.index.complete);
 
         const highlights = this.highlightMarks(origin);
         const box = { top: bounds.top, left: container.getBoundingClientRect().left + 8, height: trackHeight };
+        let moved = !this.track;
         Object.entries(box).forEach(([name, value]) => {
             const wanted = OverviewRulerController.px(value);
-            if (root.style.getPropertyValue(name) !== wanted) root.style.setProperty(name, wanted);
+            if (root.style.getPropertyValue(name) === wanted) return;
+            root.style.setProperty(name, wanted);
+            moved = true;
         });
-        this.track = root.clientHeight;
+        // Each question for a size after a change makes the browser lay out the whole chat, so all come first.
+        if (moved) this.track = root.clientHeight;
+        this.updateViewport();
         this.draw(layers.message, this.promptMarks(yOf, trackHeight), 'message');
         this.draw(layers.highlight, OverviewRulerController.thin(highlights.map(mark => ({ ...mark, y: this.toBar(mark.offset + origin) * trackHeight })), 3), 'highlight');
         this.draw(layers.focus, this.focusMarks(item => Math.min(trackHeight - 6, Math.max(6, yOf(item)))), 'focus');
-        this.updateViewport();
     }
 
     /** Gives new messages a place, and prepares the conversion between content and bar. */
@@ -418,8 +423,8 @@ class OverviewRulerController {
         }
         marks.forEach((mark, i) => {
             const marker = layer.children[i] as HTMLElement;
-            const top = OverviewRulerController.px(mark.y);
-            if (marker.style.top !== top) marker.style.top = top;
+            // In a long chat an answer moves the marks by less than can be seen.
+            if (!(Math.abs(parseFloat(marker.style.top) - mark.y) < 0.5)) marker.style.top = OverviewRulerController.px(mark.y);
             const facts = { kind: mark.kind || name, label: mark.label || undefined, annotated: mark.annotated ? 'true' : undefined };
             Object.entries(facts).forEach(([name, value]) => {
                 if (marker.dataset[name] === value) return;

@@ -47,6 +47,7 @@ class ThreadIndex {
 
     reset() {
         this.items = [];
+        this.measured = [];
         this.placeCount = 0;
         this.startSeen = false;
         this.endSeen = false;
@@ -177,6 +178,16 @@ class ThreadIndex {
         });
     }
 
+    /** The last message has got longer; nothing else has changed. */
+    grow(adapter: MessageAdapter) {
+        const item = this.items[this.items.length - 1];
+        item.adapter = adapter;
+        if (!sitePage.removesMessages) return;
+        // It can be gone before the next look at the whole page.
+        item.size = ThreadIndex.measure(adapter.element) || item.size;
+        item.markdown = this.toMarkdown(adapter);
+    }
+
     /** Null for what is not laid out, or not as the site shows it. */
     private static measure(el: HTMLElement): MessageSize | null {
         if (el.classList.contains('ext-collapsed') || el.closest('.ext-collapsed') || el.querySelector('.ext-collapsed')) return null;
@@ -232,6 +243,29 @@ class ThreadIndex {
         this.items.forEach(item => {
             if (item.mounted) item.markdown = this.toMarkdown(item.adapter);
         });
+    }
+
+    /** Where the messages in the page were when each was measured. */
+    private measured: Array<{ el: HTMLElement; key: string; offset: number }> = [];
+
+    /**
+     * Offsets of the messages in the page. If the last one has only got longer, as while an answer is
+     * written, the others have kept their distances. Then the first and the last of them tell for all.
+     */
+    measureOffsets(scroll: ScrollSpace): Map<string, number> {
+        const mounted = this.items.filter(item => item.mounted && item.adapter.element.isConnected)
+            .map(({ key, adapter }) => ({ key, el: adapter.element }));
+        const known = this.measured;
+        const end = mounted.length - 1;
+        if (end > 2 && known.length === mounted.length && known.every(({ el, key }, i) => el === mounted[i].el && key === mounted[i].key)) {
+            const shift = (i: number) => scroll.offsetOf(known[i].el) - known[i].offset;
+            const by = shift(0);
+            if (Math.abs(by - shift(end - 1)) < 0.5) {
+                return new Map(known.map(({ el, key, offset }, i) => [key, i === end ? scroll.offsetOf(el) : offset + by]));
+            }
+        }
+        this.measured = mounted.map(({ key, el }) => ({ key, el, offset: scroll.offsetOf(el) }));
+        return new Map(this.measured.map(({ key, offset }) => [key, offset]));
     }
 
     /**
