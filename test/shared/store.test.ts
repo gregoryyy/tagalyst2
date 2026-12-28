@@ -1,6 +1,6 @@
 /** The worker's store, and the content script's storage service talking to it. */
 import {
-    Records, StorageService, TAGALYST_CONFIG_STORAGE_KEY, TagalystStore, hashString, sitePage, tagalystStorage,
+    Records, StorageService, TAGALYST_CONFIG_STORAGE_KEY, TagalystStore, TextNews, hashString, sitePage, tagalystStorage,
 } from '../test-exports';
 import chromeMock from '../mocks/chrome';
 
@@ -51,6 +51,24 @@ describe('TagalystStore', () => {
         await update({ set: { starred: null } });
         await store.handle({ type: 'storage.ready' }, PAGE);
         expect(await marks()).toEqual([]);
+    });
+
+    it('says which chats have other texts, after they are saved', async () => {
+        const told: any[] = [];
+        store = new TagalystStore(texts, () => 1000, undefined, async (chats: string[] | null) => { told.push([chats, Object.keys(texts.saved).length]); });
+        await store.handle({ type: 'chat.texts', chat: { chatId: '1', path: '/c/1' }, messages: [message('a')] }, PAGE);
+        const imported = ['2', '3', '3'].map((id, i) => ({ ...message(`m${i}`), chat: `chat:chatgpt:${id}`, savedAt: 1, updatedAt: 1 }));
+        await store.handle({ type: 'texts.import', texts: imported, replace: false }, { own: true });
+        await update({ set: { starred: true } });
+        await store.handle({ type: 'texts.clear' }, { own: true });
+        expect(told).toEqual([[[KEY], 1], [['chat:chatgpt:2', 'chat:chatgpt:3'], 4], [null, 0]]);
+    });
+
+    it('knows from two looks which chats to read again', () => {
+        const before = { 'texts:a': '1', 'texts:b': '1' };
+        expect(TextNews.between(before, before)).toEqual([]);
+        expect(TextNews.between(before, { 'texts:a': '1', 'texts:b': '2', 'texts:c': '1' })).toEqual(['b', 'c']);
+        expect(TextNews.between(before, { ...before, 'texts:*': '1' })).toBeNull();
     });
 
     it('writes nothing when old records could not be converted', async () => {

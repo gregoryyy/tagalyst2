@@ -76,7 +76,7 @@ class ExportController {
         this.stripExtensionNodes(clone);
         const blocks = sitePage.messageBodies(clone);
         return (blocks.length ? blocks : [clone])
-            .map(block => new MarkdownSerializer().toMarkdown(block))
+            .map(block => new MarkdownSerializer(el => sitePage.isPreformatted(el)).toMarkdown(block))
             .filter(Boolean)
             .join('\n\n');
     }

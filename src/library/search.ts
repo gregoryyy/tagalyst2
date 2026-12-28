@@ -2,6 +2,7 @@
 /// <reference path="./ranking.ts" />
 /// <reference path="./facets.ts" />
 /// <reference path="../shared/snippets.ts" />
+/// <reference path="../sites/history-formats.ts" />
 
 /** `near`: found by its meaning, and the piece of the text that made it so. `weak`: that may be chance. */
 type LibraryHit = { doc: LibraryDoc; score: number; near?: SnippetSpan; weak?: boolean };
@@ -41,10 +42,11 @@ namespace LibrarySearch {
             }
             const counts: HitFacts['counts'] = [];
             let own = false;
+            const text = LibraryDocs.textOf(doc);
             for (const term of terms) {
                 const found: HitFacts['counts'][number] = {};
                 for (const field of [...OWN, ...OF_CHAT]) {
-                    const n = field === 'text' ? inText(doc.fields.text, term) : count(doc.fields[field], term);
+                    const n = field === 'text' ? inText(text, term) : count(doc.fields[field], term);
                     if (!n) continue;
                     found[field] = n;
                     own ||= doc.kind === 'chat' || OWN.includes(field);
@@ -86,10 +88,11 @@ namespace LibrarySearch {
         if (near) return { text: body.slice(near.start, near.end), before: near.start > 0, after: near.end < body.trimEnd().length };
         const terms = parse(query);
         const spans = await splitSnippets(body, config);
+        const folded = LibraryDocs.textOf(doc);
         let best = spans[0] || { start: 0, end: 0 };
         let most = 0;
         spans.forEach(span => {
-            const part = doc.fields.text.slice(span.start, span.end);
+            const part = folded.slice(span.start, span.end);
             const found = terms.filter(term => inText(part, term)).length;
             if (found > most) [best, most] = [span, found];
         });
@@ -148,7 +151,9 @@ namespace LibrarySearch {
         }).join('\n\n');
     }
 
+    /** Null if it is not known, as for what Google's list of activities says about Gemini. */
     export function chatLink(chat: ChatRecord): string | null {
+        if (chat.chatId.startsWith(HistoryForm.LISTED)) return null;
         const site = SITES[chat.site];
         return chat.url || (site ? `https://${site.hosts[0]}${site.chatPath(chat.chatId)}` : null);
     }

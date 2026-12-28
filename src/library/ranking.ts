@@ -26,7 +26,7 @@ const RANKING = {
 function rankHit({ doc, counts, now }: HitFacts): number {
     let score = 0;
     counts.forEach(count => Object.entries(count).forEach(([field, n]) => {
-        const length = field === 'text' ? doc.fields.text.length / RANKING.typicalLength : 1;
+        const length = field === 'text' ? LibraryDocs.bodyOf(doc).length / RANKING.typicalLength : 1;
         // The second mention says less than the first, and one in a long text less than in a short one.
         score += RANKING.fields[field as LibraryField] * n! / (n! + 0.3 + 0.7 * length);
     }));

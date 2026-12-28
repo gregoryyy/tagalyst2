@@ -34,7 +34,9 @@ class TagalystStore {
 
     constructor(private readonly texts: Pick<TextStore, 'save' | 'merge' | 'get' | 'ofChat' | 'clear'>, private readonly now = () => Date.now(),
         /** Deletes what was made of the texts. */
-        private readonly forget: () => Promise<void> = async () => undefined) { }
+        private readonly forget: () => Promise<void> = async () => undefined,
+        /** Says which chats have other texts now; null for all. */
+        private readonly tell: (chats: string[] | null) => Promise<void> = async () => undefined) { }
 
     handle(command: StoreCommand, source: CommandSource): Promise<unknown> {
         const task = this.queue.then(async () => {
@@ -94,6 +96,7 @@ class TagalystStore {
     private async clearTexts() {
         await this.texts.clear();
         await this.forget();
+        await this.tell(null);
     }
 
     /** Without their texts, chats have to be read again. */
@@ -186,6 +189,7 @@ class TagalystStore {
         });
         if (!(await this.config()).keepTexts) return null;
         await this.texts.save(chat.key, messages, this.now());
+        await this.tell([chat.key]);
         if (complete) await this.edit(chat, record => { record.readAt = this.now(); });
         return null;
     }
@@ -278,6 +282,7 @@ class TagalystStore {
             && text.chat.startsWith(Records.PREFIX) && Number.isFinite(text.savedAt) && Number.isFinite(text.updatedAt));
         if (replace) await this.clearTexts();
         await this.texts.merge(valid);
+        await this.tell(Array.from(new Set(valid.map(text => text.chat))));
         await this.describeMarks(valid);
         return { texts: valid.length };
     }

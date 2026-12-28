@@ -1,5 +1,28 @@
 /// <reference path="../shared/records.ts" />
 
+/**
+ * Which texts have changed, for pages that hold them: a name per chat with something new in it each
+ * time, and one for all. Gone with the browser, like those pages.
+ */
+const TextNews = {
+    PREFIX: 'texts:',
+    ALL: 'texts:*',
+    /** `chats` null: anything may have changed. */
+    tell(chats: string[] | null): Promise<void> {
+        const id = Records.makeId('n');
+        return (globalThis as any).chrome.storage.session.set(Object.fromEntries((chats || ['*']).map(chat => [TextNews.PREFIX + chat, id])));
+    },
+    async read(): Promise<Record<string, string>> {
+        const all = Object.entries<any>(await (globalThis as any).chrome.storage.session.get(null));
+        return Object.fromEntries(all.filter(([key]) => key.startsWith(TextNews.PREFIX)));
+    },
+    /** The chats to read again, or null for all. */
+    between(before: Record<string, string>, now: Record<string, string>): string[] | null {
+        if (before[TextNews.ALL] !== now[TextNews.ALL]) return null;
+        return Object.keys(now).filter(key => now[key] !== before[key]).map(key => key.slice(TextNews.PREFIX.length));
+    },
+};
+
 /** The texts of the chats that were opened, in a database of the extension. */
 class TextStore {
     private db: Promise<IDBDatabase> | null = null;
@@ -42,8 +65,28 @@ class TextStore {
         return this.request(store => store.index('chat').getAll(chat));
     }
 
+    private static readonly part = 2000;
+
+    /** In parts: the browser holds what it hands over twice until it is done. */
     all(): Promise<TextRecord[]> {
-        return this.request(store => store.getAll());
+        const found: TextRecord[] = [];
+        return this.run('readonly', (store, done) => {
+            done(found);
+            const next = (after?: IDBValidKey) => {
+                const request = store.getAll(after === undefined ? null : IDBKeyRange.lowerBound(after, true), TextStore.part);
+                request.onsuccess = () => {
+                    const part: TextRecord[] = request.result;
+                    part.forEach(text => {
+                        // One string for all messages of a chat.
+                        const last = found[found.length - 1];
+                        if (last?.chat === text.chat) text.chat = last.chat;
+                        found.push(text);
+                    });
+                    if (part.length === TextStore.part) next([found[found.length - 1].chat, found[found.length - 1].key]);
+                };
+            };
+            next();
+        });
     }
 
     get(chat: string, key: string): Promise<TextRecord | undefined> {
@@ -118,4 +161,4 @@ class TextStore {
     }
 } // TextStore
 
-(globalThis as any).TextStore = TextStore;
+Object.assign(globalThis as any, { TextStore, TextNews });

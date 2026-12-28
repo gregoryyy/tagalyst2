@@ -12,9 +12,15 @@ namespace HistoryImport {
         let streams: Array<() => Promise<ReadableStream<Uint8Array>>>;
         if (zipped[0] === 0x50 && zipped[1] === 0x4b) {
             // Large histories come in several files.
-            const parts = (await ZipFile.entries(file)).filter(({ name }) => /(^|\/)conversations(-\d+)?\.json$/.test(name));
-            if (!parts.length) throw new Error('There is no conversations.json in this file');
+            const entries = await ZipFile.entries(file);
+            const parts = entries.filter(({ name }) => HistoryForm.FILES.test(name));
+            if (!parts.length && entries.some(({ name }) => HistoryForm.PAGES.test(name))) {
+                throw new Error('This file has the activity as a web page. Choose JSON as the format for “My Activity” at Google Takeout');
+            }
+            if (!parts.length) throw new Error('There are no chats in this file');
             streams = parts.sort((a, b) => a.name.localeCompare(b.name)).map(part => () => part.stream());
+        } else if (zipped[0] === 0x1f && zipped[1] === 0x8b) {
+            throw new Error('This is a .tgz file. Choose .zip as the file type at Google Takeout');
         } else {
             streams = [async () => file.stream() as ReadableStream<Uint8Array>];
         }

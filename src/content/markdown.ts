@@ -1,14 +1,16 @@
-/// <reference path="../sites/current.ts" />
 interface MarkdownContext {
     insideListItem: boolean;
 }
 
 class MarkdownSerializer {
+    /** `isPreformatted`: whether an element is plain text, as a site shows prompts. */
+    constructor(private readonly isPreformatted: (el: Element) => boolean = () => false) { }
+
     toMarkdown(root: HTMLElement) {
         const context: MarkdownContext = {
             insideListItem: false,
         };
-        const content = sitePage.isPreformatted(root) ? this.plainText(root) : this.renderChildren(root, context);
+        const content = this.isPreformatted(root) ? this.plainText(root) : this.renderChildren(root, context);
         return this.normalizeOutput(content);
     }
 
@@ -36,7 +38,7 @@ class MarkdownSerializer {
         if (katex !== null) return katex;
         const rich = this.tryRenderInlineRich(el);
         if (rich !== null) return rich;
-        if (sitePage.isPreformatted(el)) return this.wrapBlock(this.plainText(el), ctx, true);
+        if (this.isPreformatted(el)) return this.wrapBlock(this.plainText(el), ctx, true);
         const tag = el.tagName.toLowerCase();
         switch (tag) {
             case 'p':

@@ -24,7 +24,9 @@ class LibraryPage {
     private results: LibraryHit[] = [];
     private run = 0;
     private loadedAt = 0;
-    private state = '';
+    /** What was known of changed texts when they were read. */
+    private news: Record<string, string> | null = null;
+    private loading: Promise<void> = Promise.resolve();
     /** Facets shown with all their values. */
     private readonly unfolded = new Set<string>();
     /** Results stay as they are while something in them is being edited. */
@@ -88,7 +90,7 @@ class LibraryPage {
     private readonly sources = new LibrarySources({
         send: command => this.send(command),
         content: () => ({ chats: this.chats, texts: this.texts }),
-        reload: () => { this.state = ''; return this.load(); },
+        reload: () => this.load(true),
     });
 
     async start() {
@@ -191,19 +193,35 @@ class LibraryPage {
         this.byId('status').textContent = `That failed: ${(err as Error)?.message || err}`;
     }
 
-    private async load() {
+    /** One after the other. Marks come with events, so without new texts there is nothing to do, unless it `must`. */
+    private load(must = false): Promise<void> {
+        const task = this.loading.then(() => this.read(must));
+        this.loading = task.catch(() => undefined);
+        return task;
+    }
+
+    private async read(must: boolean) {
         this.loadedAt = Date.now();
         await this.send({ type: 'storage.ready' });
-        const [all, texts] = await Promise.all([tagalystStorage.readAll(), this.store.all()]);
-        // Marks come with events; leave the results alone if there are no new texts either.
-        const state = `${texts.length}:${texts.reduce((last, text) => Math.max(last, text.updatedAt), 0)}`;
-        if (state === this.state) return;
-        this.state = state;
+        const news = await TextNews.read();
+        const chats = this.news && TextNews.between(this.news, news);
+        if (chats && !chats.length && !must) return;
+        const [all, texts] = await Promise.all([tagalystStorage.readAll(), this.readTexts(chats)]);
+        this.news = news;
         this.config = { ...TAGALYST_DEFAULT_CONFIG, ...all[TAGALYST_CONFIG_STORAGE_KEY] };
         this.chats = Object.fromEntries(Object.entries(all).filter(([key]) => key.startsWith(Records.PREFIX)));
         this.documents = Object.fromEntries(Object.entries(all).filter(([key]) => key.startsWith(LabelDocuments.PREFIX)));
         this.texts = texts;
         this.rebuild();
+    }
+
+    /** Those of `chats` again, the others as they are. */
+    private async readTexts(chats: string[] | null): Promise<TextRecord[]> {
+        if (!chats || chats.length > 500) return this.store.all();
+        const parts: TextRecord[][] = [];
+        for (const chat of chats) parts.push(await this.store.ofChat(chat));
+        const again = new Set(chats);
+        return [...this.texts.filter(text => !again.has(text.chat)), ...parts.flat()];
     }
 
     private rebuild() {
@@ -469,7 +487,7 @@ class LibraryPage {
 
     private async open(doc: LibraryDoc) {
         const url = LibrarySearch.chatLink(doc.chat);
-        if (!url) throw new Error('No address is known for this chat');
+        if (!url) throw new Error('the file it came from does not say which chat it is. “Show all” shows the text');
         const keys = doc.kind === 'chat' ? [] : Array.from(new Set([...(doc.text ? [doc.text.key] : []), ...(doc.mark?.keys || [])]));
         const ranks = doc.text ? LibraryDocs.ranks(this.texts.filter(text => text.chat === doc.chatKey), doc.text.key) : {};
         await this.send({ type: 'jump.open', url, target: keys.length ? { keys, ranks } : null });

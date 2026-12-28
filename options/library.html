@@ -57,10 +57,10 @@
                 </table>
                 <p id="read-status" role="status">Indexing finds all chats the site lists and opens them one after the other in a window of its own, with a pause between them. The next time it opens only new ones and those that have gone on. Leave a part of that window visible.</p>
                 <section id="sources" aria-label="Files">
-                    <button id="add-history" type="button" title="The ZIP file from ChatGPT: Settings, Data controls, Export data">Add ChatGPT history…</button>
+                    <button id="add-history" type="button" title="The ZIP file with your data from ChatGPT, Claude or Google Takeout">Add history…</button>
                     <button id="folder" type="button">Keep a copy in a folder…</button>
                     <button id="forget-folder" type="button" hidden>Stop copying</button>
-                    <p id="history-status" role="status"></p>
+                    <p id="history-status" role="status">A history is the file with your data that a site gives you. ChatGPT: Settings, Data controls, Export data. Claude: Settings, Privacy, Export data. Gemini: takeout.google.com, only “My Activity”, there only “Gemini Apps”, with JSON as the format.</p>
                     <p id="folder-status" role="status"></p>
                     <input type="file" id="history-file" accept=".zip,.json" multiple hidden>
                 </section>
@@ -122,6 +122,7 @@
     <script src="library/facets.js"></script>
     <script src="library/search.js"></script>
     <script src="library/markdown-view.js"></script>
+    <script src="content/markdown.js"></script>
     <script src="sites/history-formats.js"></script>
     <script src="library/zip.js"></script>
     <script src="library/history-import.js"></script>

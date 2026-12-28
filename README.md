@@ -77,7 +77,11 @@ Click the extension's icon, then “Open library”. It has the chats of all sit
 
 - **By opening them.** Every chat you open with Tagalyst is saved, as far as the page has loaded it.
 - **Index all … chats** opens the chats of one site one after the other in a window of its own, with 12 to 20 seconds between them, and saves their text and layout. The overview bar then has every message in its place as soon as you open a chat. It finds them in the site's own list; ChatGPT may not list all chats of your projects there. Click “Stop” or close the window to stop; the next time it goes on from there. Run it again now and then: it opens new chats and those you have continued elsewhere, such as on your phone, and always looks at the first five of the list. It never starts by itself. The terms of a site may not allow automated reading, so check them first.
-- **Add ChatGPT history…** reads the export file from ChatGPT (Settings → Data controls → Export data). For ChatGPT this is faster than indexing, and complete; it does not contain the layout.
+- **Add history…** reads the file with your data that a site gives you. This is faster than indexing; the file does not contain the layout.
+  - ChatGPT: Settings → Data controls → Export data.
+  - Claude: Settings → Privacy → Export data.
+  - Gemini: [takeout.google.com](https://takeout.google.com), only “My Activity”, there only “Gemini Apps”, with JSON as the format and .zip as the file type. Google's file normally doesn't say which prompts belong to one chat, so each prompt with its answer becomes an entry of its own, without a link to the chat. Index your Gemini chats first: answers that are here already are left out.
+  - These readers follow public descriptions of the files and have not been tried with real ones.
 
 **Keep a copy in a folder…** writes every chat as Markdown and JSON to a folder on your disk while the library is open.
 

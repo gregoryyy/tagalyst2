@@ -4,7 +4,7 @@ import { TextDecoder, TextEncoder } from 'util';
 import { HistoryImport, LabelDocuments, LibraryDocs, historyFormats } from '../test-exports';
 
 Object.assign(globalThis, { TextDecoder });
-const [fromChatGPT] = historyFormats;
+const [fromChatGPT, fromClaude, fromGemini] = historyFormats;
 
 const items = async (text: string, size: number) => {
     const bytes = new TextEncoder().encode(text);
@@ -71,6 +71,84 @@ describe('a ChatGPT chat', () => {
         expect(fromChatGPT({ id: 'c', mapping: {} })).toBeNull();
         expect(fromChatGPT({ id: 'c', mapping: { a: { parent: 'a' } } })).toBeNull();
         expect(fromChatGPT(null)).toBeNull();
+    });
+});
+
+describe('a Claude chat', () => {
+    const message = (uuid: string, sender: string, content: object[], more: object = {}) => ({ uuid, sender, content, created_at: `2026-01-02T03:04:0${uuid.slice(1)}.000Z`, ...more });
+    const words = (text: string) => ({ type: 'text', text });
+
+    it('keeps the text without thinking and tools, in the order of the file', () => {
+        const { key, record, texts } = fromClaude({
+            uuid: 'c1', name: 'T', created_at: '2026-01-02T03:00:00Z', account: { uuid: 'private' },
+            chat_messages: [
+                message('m1', 'human', [words('Hello\n there')], { attachments: [{ file_name: 'a.txt', extracted_content: 'long' }], files: [{ file_name: 'a.txt' }] }),
+                message('m2', 'assistant', [{ type: 'thinking', thinking: 'secret' }, words('One'), { type: 'tool_use', name: 'x', input: {} }, { type: 'tool_result', content: 'r' }, words('**Two**')]),
+                message('m3', 'assistant', [{ type: 'tool_use' }]),
+                message('m4', 'human', [], { text: 'More' }),
+            ],
+        });
+        expect(key).toBe('chat:claude:c1');
+        expect(record).toEqual({ site: 'claude', chatId: 'c1', title: 'T', url: 'https://claude.ai/chat/c1', promptCount: 2, marks: {} });
+        expect(texts.map((t: any) => [t.key, t.role, t.text, t.ordinal, t.prev, t.savedAt])).toEqual([
+            ['m1', 'user', '[File: a.txt]\n\nHello\n there', 0, null, Date.UTC(2026, 0, 2, 3, 4, 1)],
+            ['m2', 'assistant', 'One\n\n**Two**', 1, 'm1', Date.UTC(2026, 0, 2, 3, 4, 2)],
+            ['m4', 'user', 'More', 2, 'm2', Date.UTC(2026, 0, 2, 3, 4, 4)],
+        ]);
+        expect(JSON.stringify([record, texts])).not.toMatch(/private|secret|long/);
+    });
+
+    it('follows the order that messages name themselves', () => {
+        const root = '00000000-0000-4000-8000-000000000000';
+        const { texts } = fromClaude({ uuid: 'c', chat_messages: [
+            message('m1', 'human', [words('first')], { parent_message_uuid: root }),
+            message('m2', 'assistant', [words('old')], { parent_message_uuid: 'm1' }),
+            message('m3', 'assistant', [words('new')], { parent_message_uuid: 'm1' }),
+        ] });
+        expect(texts.map((t: any) => [t.key, t.ordinal, t.prev])).toEqual([['m1', 0, null], ['m2', undefined, 'm1'], ['m3', 1, 'm1']]);
+    });
+
+    it('leaves out empty chats and other things', () => {
+        expect(fromClaude({ uuid: 'c', name: '', chat_messages: [] })).toBeNull();
+        expect(fromClaude({ uuid: 'c', chat_messages: [null, { sender: 'human' }] })).toBeNull();
+        expect(fromClaude({ uuid: 'project', docs: [] })).toBeNull();
+        expect(fromClaude(null)).toBeNull();
+    });
+});
+
+describe('what Google lists about Gemini', () => {
+    const entry = (more: object) => ({ header: 'Gemini Apps', products: ['Gemini Apps'], time: '2026-01-02T03:04:05.678Z', ...more });
+    const time = Date.UTC(2026, 0, 2, 3, 4, 5, 678);
+
+    it('makes a chat of each prompt with its answer, without a link', () => {
+        const { key, record, texts, inPart } = fromGemini(entry({
+            title: 'Prompted why is  bread better the next day?', titleUrl: 'https://gemini.google.com/app',
+            safeHtmlItem: [{ html: '<h3>Starch</h3><p>It <b>sets</b>.</p><ul><li>one</li><li>two</li></ul><script>bad()</script><pre><code>x_y</code></pre>' }],
+        }));
+        expect(key).toBe(`chat:gemini:activity-${time}`);
+        expect(record).toEqual({ site: 'gemini', chatId: `activity-${time}`, title: 'why is bread better the next day?', promptCount: 1, marks: {} });
+        expect(inPart).toBeUndefined();
+        expect(texts[0]).toMatchObject({ key: `activity-${time}:user`, role: 'user', text: 'why is  bread better the next day?', ordinal: 0, prev: null, savedAt: time });
+        expect(texts[1]).toMatchObject({ role: 'assistant', ordinal: 1, prev: `activity-${time}:user` });
+        expect(texts[1].text).toMatch(/^### Starch\n\nIt \*\*sets\*\*\.\n\n- one\n- two\n+```\nx_y\n```$/);
+    });
+
+    it('joins them where the chat is known', () => {
+        const { key, record, texts, inPart } = fromGemini(entry({ title: 'Prompted a', titleUrl: 'https://gemini.google.com/app/0123456789abcdef', safeHtmlItem: [{ html: 'b' }] }));
+        expect([key, record.url, record.promptCount, inPart]).toEqual(['chat:gemini:0123456789abcdef', 'https://gemini.google.com/app/0123456789abcdef', undefined, true]);
+        expect(texts.map((t: any) => [t.text, t.ordinal, t.prev, t.start])).toEqual([['a', undefined, undefined, undefined], ['b', undefined, `activity-${time}:user`, undefined]]);
+    });
+
+    it('takes a prompt without its answer, and the other form that is described', () => {
+        expect(fromGemini(entry({ title: 'Prompted a' })).texts.map((t: any) => t.text)).toEqual(['a']);
+        expect(fromGemini(entry({ title: 'Used Gemini Apps', details: [{ name: 'Request', value: 'q' }, { name: 'Response', value: 'r' }] })).texts.map((t: any) => t.text)).toEqual(['q', 'r']);
+    });
+
+    it('leaves out other activities', () => {
+        expect(fromGemini(entry({ title: 'Used a feature' }))).toBeNull();
+        expect(fromGemini(entry({ title: 'Prompted a', time: 'x' }))).toBeNull();
+        expect(fromGemini({ header: 'Search', products: ['Search'], title: 'Searched for x', time: '2026-01-02T03:04:05Z' })).toBeNull();
+        expect(fromGemini(null)).toBeNull();
     });
 });
 
