@@ -52,6 +52,7 @@ namespace HistoryForm {
             return {
                 chat: key, key: message.key, role, lasting: true, text, hash: '', prefix: plain.slice(0, 120),
                 ...(ordinal === undefined ? {} : { ordinal }), prev, ...(prev === null ? { start: true } : {}), savedAt: saved, updatedAt: saved,
+                ...(message.time ? { writtenAt: message.time } : {}),
             };
         });
         if (!texts.length) return null;

@@ -59,7 +59,7 @@ namespace LibraryDocs {
             });
             ofChat.forEach((text, key) => {
                 const [markId, mark] = marked.get(key) || [];
-                add({ id: `${chatKey}#${key}`, kind: 'message', chatKey, chat, markId, mark, text, time: mark?.updatedAt ?? text.savedAt });
+                add({ id: `${chatKey}#${key}`, kind: 'message', chatKey, chat, markId, mark, text, time: mark?.updatedAt ?? text.writtenAt ?? text.savedAt });
             });
         });
         return docs;

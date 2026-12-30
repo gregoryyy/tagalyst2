@@ -793,6 +793,58 @@ const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
         }
     });
 
+    it('shows what was done last, also in projects and new chats, and says what has no date', async () => {
+        const send = (command: object) => options.evaluate((c: any) => (globalThis as any).chrome.runtime.sendMessage(c), command);
+        await setStorage({});
+        await send({ type: 'texts.clear' });
+        await open('/c/beta');
+        await until(async () => (await texts()).length, 5, 8000);
+        await page.close();
+        await open('/g/g-p-1/c/alpha');
+        await until(async () => (await texts()).length, 5 + ALPHA.length, 8000);
+        await sleep(1500);
+        const write = (html: string) => page.evaluate((h: string) => document.querySelector('.thread')!.insertAdjacentHTML('beforeend', h), html);
+        await write('<article><div data-message-author-role="user" data-message-id="a-u4"><div class="whitespace-pre-wrap">Which yeast is best?</div></div></article>');
+        await sleep(400);
+        await write('<article><div data-message-author-role="assistant" data-message-id="a-a4"><div class="markdown"><p>Fresh yeast.</p></div></div></article>');
+        await until(async () => (await texts()).filter(({ writtenAt }) => writtenAt).map(({ key }) => key).sort(), ['a-a4', 'a-u4'], 8000);
+        const alphaPage = page;
+        // A chat that starts from the page for a new one, and an old one that is opened from there.
+        await open('/');
+        await sleep(1700);
+        await page.evaluate(`threads.fresh = [['user', 'f-u1', 'Brand new question'], ['assistant', 'f-a1', '<p>Yes.</p>']]; go('/c/fresh')`);
+        await until(async () => (await texts()).filter(({ writtenAt }) => writtenAt).length, 4, 8000);
+        await click('nav a[href="/"]');
+        await sleep(1700);
+        await click('nav a[href="/c/gamma"]');
+        await until(async () => (await texts()).some(({ key }) => key === 'g-a1'), true, 8000);
+        expect((await texts()).filter(({ writtenAt }) => writtenAt).length).toBe(4);
+
+        const { library, failed } = await openLibrary();
+        try {
+            await library.click('#history-start');
+            const shown = (selector: string) => library.$$eval(selector, (all: Element[]) => all.map(el => el.textContent));
+            expect(await shown('#history-days h2')).toEqual(['Today']);
+            const lines = () => library.$$eval('#history-days li', (all: Element[]) => all.map(el => [(el as HTMLElement).dataset.chat, el.querySelector('p')!.textContent, el.querySelector('small')!.textContent]));
+            expect(await lines()).toEqual([['chat:chatgpt:fresh', 'Brand new question', '1 prompt'], ['chat:chatgpt:alpha', 'Which yeast is best?', '1 prompt']]);
+            expect(await shown('#history-days .place')).toEqual(['ChatGPT', 'ChatGPT · Project']);
+            expect(await shown('#history-undated summary')).toEqual(['2 chats without a date']);
+            await library.evaluate(() => (document.querySelector('[data-facet="project:Project"]') as HTMLElement).click());
+            await until(async () => (await lines()).length, 1);
+            // The title leads to the place in the chat, which is open in another tab.
+            await library.click('#history-days .open');
+            await until(() => alphaPage.evaluate(() => document.querySelector('.ext-jump-target')?.textContent?.includes('Fresh yeast.') ?? false), true, 8000);
+            await library.bringToFront();
+            await library.goto(`chrome-extension://${extensionId}/options/library.html?again#history`);
+            await until(async () => (await lines()).length, 2);
+            expect(failed).toEqual([]);
+        } finally {
+            await library.close();
+            // Otherwise it would go on saving during the next test.
+            await alphaPage.close();
+        }
+    });
+
     it('adds a ChatGPT history, and keeps what the page has saved', async () => {
         await setStorage({ '-c-alpha:a-a1': { starred: true }, '-c-old:o-a1': { tags: ['foo'] } });
         await options.evaluate(() => (globalThis as any).chrome.runtime.sendMessage({ type: 'texts.clear' }));

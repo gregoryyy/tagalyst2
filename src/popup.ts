@@ -66,10 +66,10 @@
         setTimeout(() => URL.revokeObjectURL(url), 10000);
         return 'Saved. Nothing was sent.';
     });
-    byId('library').addEventListener('click', async () => {
-        await api.tabs.create({ url: api.runtime.getURL('options/library.html') });
+    [['library', ''], ['history', '#history']].forEach(([id, view]) => byId(id).addEventListener('click', async () => {
+        await api.tabs.create({ url: api.runtime.getURL('options/library.html') + view });
         window.close();
-    });
+    }));
     byId('settings').addEventListener('click', () => api.runtime.openOptionsPage());
 
     /** The optional site this tab shows, while Tagalyst is not allowed there. */

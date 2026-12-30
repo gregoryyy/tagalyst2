@@ -30,6 +30,72 @@ type MessageSize = { height: number; width: number };
 type MountedMessage = { adapter: MessageAdapter; value: MessageValue; place?: MessagePlace | null };
 
 /**
+ * Which messages were written while the page was open, and when. Sites don't tell, and what is merely
+ * new to the extension can be years old: a message counts only if it was seen to come about.
+ */
+class WrittenTimes {
+    /** Until a chat has been open for so long, in ms, it may still be loading. */
+    private static readonly SETTLE = 3000;
+    /** Looks that find an answer longer than before. Opening a folded part makes it grow only once. */
+    private static readonly GROWTH = 3;
+    private static readonly PAUSE = 5000;
+    private readonly times = new Map<string, number>();
+    private readonly firstSeen = new Map<string, number>();
+    private chatId = '';
+    private since = 0;
+    private isNew = false;
+    private lastKey = '';
+    private growing = { key: '', length: 0, count: 0, at: 0 };
+
+    /** `isNew`: the chat has come about from the page for a new one. The site can build the page of an open chat anew; that changes nothing. */
+    start(chatId: string, isNew: boolean) {
+        if (chatId === this.chatId) return;
+        this.chatId = chatId;
+        this.times.clear();
+        this.firstSeen.clear();
+        this.since = Date.now();
+        this.isNew = isNew;
+        this.lastKey = '';
+        this.growing = { key: '', length: 0, count: 0, at: 0 };
+    }
+
+    at(key: string) {
+        return this.times.get(key);
+    }
+
+    /** Call after each look at the page. `endSeen`: before it, the last message known was the last of the chat. */
+    look(items: Pick<IndexedMessage, 'key' | 'role' | 'adapter' | 'stored'>[], endSeen: boolean) {
+        const now = Date.now();
+        const isFirst = !this.firstSeen.size;
+        const last = items[items.length - 1];
+        if (!last) return;
+        let known = items.length;
+        while (known > 0 && !this.firstSeen.has(items[known - 1].key) && !items[known - 1].stored) known -= 1;
+        const fresh = items.slice(known);
+        const isStart = this.isNew && isFirst && items.filter(({ role }) => role === 'user').length <= 1;
+        const isAdded = !isFirst && known > 0 && endSeen && (this.isNew || now - this.since > WrittenTimes.SETTLE);
+        items.forEach(({ key }) => { if (!this.firstSeen.has(key)) this.firstSeen.set(key, now); });
+        // If other messages have gone, the user may only have switched to another version of an answer.
+        const isReplaced = !!this.lastKey && !items.some(({ key }) => key === this.lastKey);
+        if (isStart || (isAdded && !isReplaced)) fresh.forEach(({ key }) => this.times.set(key, now));
+        this.lastKey = last.key;
+        this.grow(last.key, last.role, last.adapter.getText().length, items[items.length - 2]);
+    }
+
+    /** An answer that gets longer and longer is being written, and its prompt has just been. */
+    grow(key: string, role: string, length: number, before?: { key: string; role: string }) {
+        const now = Date.now();
+        const { growing } = this;
+        if (growing.key !== key || now - growing.at > WrittenTimes.PAUSE) this.growing = { key, length, count: 0, at: now };
+        else if (length > growing.length) this.growing = { key, length, count: growing.count + 1, at: now };
+        if (role !== 'assistant' || this.growing.count < WrittenTimes.GROWTH) return;
+        [key, before?.role === 'user' ? before.key : ''].forEach(name => {
+            if (name && !this.times.has(name)) this.times.set(name, this.firstSeen.get(name) ?? now);
+        });
+    }
+} // WrittenTimes
+
+/**
  * All messages of the thread seen so far, in order. Sites unload messages far from the
  * viewport in long chats; numbering, counts, the overview, focus navigation and export work
  * on this list instead of the DOM.
@@ -37,6 +103,7 @@ type MountedMessage = { adapter: MessageAdapter; value: MessageValue; place?: Me
 class ThreadIndex {
     static readonly detached = document.createElement('div');
     items: IndexedMessage[] = [];
+    readonly written = new WrittenTimes();
     private startSeen = false;
     /** How many messages the site counted. */
     private placeCount = 0;
@@ -75,6 +142,12 @@ class ThreadIndex {
      * of the thread, such as the one in view and the end; otherwise they are one contiguous part.
      */
     mergeAll(messages: MountedMessage[], atStart: boolean, atEnd: boolean) {
+        const { endSeen } = this;
+        this.join(messages, atStart, atEnd);
+        this.written.look(this.items, endSeen);
+    }
+
+    private join(messages: MountedMessage[], atStart: boolean, atEnd: boolean) {
         if (!messages.length || !messages.every(({ place }) => place)) {
             this.merge(messages, atStart, atEnd);
             return;
@@ -182,6 +255,7 @@ class ThreadIndex {
     grow(adapter: MessageAdapter) {
         const item = this.items[this.items.length - 1];
         item.adapter = adapter;
+        this.written.grow(item.key, item.role, adapter.getText().length, this.items[this.items.length - 2]);
         if (!sitePage.removesMessages) return;
         // It can be gone before the next look at the whole page.
         item.size = ThreadIndex.measure(adapter.element) || item.size;
@@ -369,4 +443,5 @@ class ScrollSpace {
 } // ScrollSpace
 
 (globalThis as any).ThreadIndex = ThreadIndex;
+(globalThis as any).WrittenTimes = WrittenTimes;
 (globalThis as any).ScrollSpace = ScrollSpace;

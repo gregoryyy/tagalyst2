@@ -79,6 +79,7 @@ class ChatTextService {
                 if (run !== this.run) return;
                 sliceEnd = performance.now() + ChatTextService.sliceMs;
             }
+            const writtenAt = this.index.written.at(items[i].key);
             const { adapter, key, gapBefore, markdown, stored, size } = items[i];
             if (stored) continue;
             // Without the texts, only what belongs to a mark is of use.
@@ -87,12 +88,12 @@ class ChatTextService {
             const prev = i > 0 ? (gapBefore ? undefined : items[i - 1].key) : (complete ? null : undefined);
             // Formulas and diagrams can be drawn after the text is there.
             const drawn = items[i].mounted ? adapter.element.querySelectorAll('svg, .katex, pre').length : markdown?.length;
-            const state = [drawn, adapter.getText().length, Utils.hashString(adapter.getText()), ordinal, prev,
+            const state = [drawn, adapter.getText().length, Utils.hashString(adapter.getText()), ordinal, prev, writtenAt,
                 // A little higher or lower is not worth saving.
                 size ? Math.round(5 * Math.log(size.height)) : ''].join('|');
             if (this.sent.get(key) === state) continue;
             if (!items[i].mounted && markdown === null) continue;
-            batch.push(this.storage.describe(adapter, { ordinal, prev, ...(prev === null ? { start: true } : {}), ...size, ...(items[i].mounted ? {} : { text: markdown! }) }));
+            batch.push(this.storage.describe(adapter, { ordinal, prev, ...(prev === null ? { start: true } : {}), ...(writtenAt ? { writtenAt } : {}), ...size, ...(items[i].mounted ? {} : { text: markdown! }) }));
             this.sent.set(key, state);
         }
         for (let at = 0; at < batch.length; at += ChatTextService.batchSize) {

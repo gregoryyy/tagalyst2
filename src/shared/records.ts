@@ -65,6 +65,8 @@ type MessageFacts = {
     start?: boolean;
     /** Markdown, so that later strategies can use paragraphs, lists and code. */
     text: string;
+    /** When it was written. Missing if it was there before the extension looked; see `savedAt`. */
+    writtenAt?: number;
     /** Its size on the page when it was last seen there, in px. */
     height?: number;
     width?: number;
@@ -159,9 +161,9 @@ namespace Records {
 
     export const MARK_FIELDS = ['starred', 'note'];
     export const CHAT_FIELDS = ['starred', 'note', 'name', 'title', 'promptCount', 'charCount', 'projectId', 'project'];
-    const USER_FIELDS = ['starred', 'note', 'name'];
-    export const isByUser = (change: ValueChange) => !!(change.addTags || change.removeTags)
-        || Object.keys(change.set || {}).some(field => USER_FIELDS.includes(field));
+    /** The site's own title becomes the name when a chat is first opened; that is not a change by the user. */
+    export const isByUser = ({ set = {}, addTags, removeTags }: ValueChange, title?: string) => !!(addTags || removeTags)
+        || 'starred' in set || 'note' in set || ('name' in set && set.name !== title);
 
     export const isEmpty = (mark: MarkValue) => !mark.starred && !mark.note && !mark.tags?.length && !mark.highlights?.length;
 

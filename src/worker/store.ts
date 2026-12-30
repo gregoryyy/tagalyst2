@@ -176,7 +176,7 @@ class TagalystStore {
     private updateChat(chat: ChatPlace, change: ValueChange) {
         return this.edit(chat, record => {
             Records.apply(record, change, Records.CHAT_FIELDS);
-            if (Records.isByUser(change)) record.updatedAt = this.now();
+            if (Records.isByUser(change, record.title)) record.updatedAt = this.now();
         });
     }
 
@@ -188,7 +188,12 @@ class TagalystStore {
             }
         });
         if (!(await this.config()).keepTexts) return null;
-        await this.texts.save(chat.key, messages, this.now());
+        const now = this.now();
+        messages.forEach(message => {
+            const { writtenAt } = message;
+            if (writtenAt !== undefined && !(writtenAt <= now && writtenAt > now - 7 * 86400000)) delete message.writtenAt;
+        });
+        await this.texts.save(chat.key, messages, now);
         await this.tell([chat.key]);
         if (complete) await this.edit(chat, record => { record.readAt = this.now(); });
         return null;
@@ -280,6 +285,7 @@ class TagalystStore {
         const strings: Array<keyof TextRecord> = ['chat', 'key', 'role', 'hash', 'prefix', 'text'];
         const valid = texts.filter(text => text && strings.every(field => typeof text[field] === 'string')
             && text.chat.startsWith(Records.PREFIX) && Number.isFinite(text.savedAt) && Number.isFinite(text.updatedAt));
+        valid.forEach(text => { if (!Number.isFinite(text.writtenAt)) delete text.writtenAt; });
         if (replace) await this.clearTexts();
         await this.texts.merge(valid);
         await this.tell(Array.from(new Set(valid.map(text => text.chat))));

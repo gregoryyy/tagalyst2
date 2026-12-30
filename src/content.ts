@@ -127,6 +127,8 @@ class PageController {
     async sync(): Promise<void> {
         const run = ++this.run;
         const previousId = this.threadId;
+        const linked = this.linkedElsewhere;
+        this.linkedElsewhere = null;
         this.unmount();
         sitePage.reset();
         pageHealthService.restart();
@@ -140,6 +142,7 @@ class PageController {
         if (kind !== 'chat') {
             this.threadId = '';
             this.firstMessageId = null;
+            this.noteLinks();
             return;
         }
 
@@ -147,6 +150,8 @@ class PageController {
         const container = await this.waitForMessages(run, threadId !== previousId);
         if (!container) return;
         this.mount(container, threadId);
+        // From the start page to a chat it had no link to: that chat has just been started there.
+        threadIndex.written.start(threadId, !!linked && !linked.has(threadId));
         await threadRenderService.renderNow();
         const target = await storageService.takeJump(sitePage.threadKey(threadId));
         if (target && run === this.run) this.jumpTo(target);
@@ -203,9 +208,18 @@ class PageController {
         return !!this.container;
     }
 
+    /** Chats the page has links to, while no chat is open. */
+    private linkedElsewhere: Set<string> | null = null;
+
+    private noteLinks() {
+        const linked = this.linkedElsewhere ||= new Set();
+        sitePage.listedChats().forEach(({ chatId }) => linked.add(chatId));
+    }
+
     /** Runs with the URL poll: recovers from the site replacing the transcript or its header. */
     checkHealth() {
         if (!this.healthPace.wait) this.healthPace.run(() => pageHealthService.check());
+        if (sitePage.kind() !== 'chat') this.noteLinks();
         if (!this.container) return;
         if (!this.container.isConnected || threadDom.findTranscriptRoot() !== this.container) {
             this.sync();
