@@ -9,6 +9,7 @@ Bugs / Cleanup
 - Save a page of Gemini again with 0.8.6 or later, which keeps the layout.
 - Try “Index all … chats” on the live sites: whether the lists load to the end (Claude's page `/chats` has not been seen yet), whether chats load in a window that is not in front, and whether 12 to 20 seconds between chats are enough.
 - Continue a few chats on another device, run “Index all … chats” again, and see whether just these are read again. It relies on the sites listing the last used chat first.
+- Look at the history after a day's work on the live sites: whether new messages, new chats and chats in projects get their time, and old ones none.
 - Try the history import with real files from ChatGPT, Claude and Google Takeout.
 - Check on the live site whether the source of a Mermaid diagram is in the page while the drawing is shown; if not, copies contain the drawing.
 
@@ -30,6 +31,7 @@ Moonshots
 Status / Backlog
 
 Done / Current
+- History: what was done last, across sites, chats and projects.
 - Less memory: the library page holds each text once and fetches only chats with new texts, and the language model is no longer held three times.
 - History import for Claude and Gemini.
 - Less load in long chats: toolbars far from the view are not painted, and what follows from changes of the page is done less often the longer it takes.

@@ -86,10 +86,12 @@ Library page (library/library.ts)
 - Exposes a selection palette (Highlight / Annotate / Remove) that appears only when the user selects text inside a single message. Hover tooltips reuse stored annotations, and highlight IDs feed into the overview ruler so marked regions show up in the minimap.
 
 ### Long chats
-Gemini and the older pages of ChatGPT keep the whole chat in the page. Three things keep the load low there:
+Gemini and the older pages of ChatGPT keep the whole chat in the page. These things keep the load low there:
 - `ToolbarController.watch` shows only the toolbars up to 3000 px from the view. The others keep their row and its height (`ext-far`), so the chat doesn't move, but the browser has nothing to paint. This changes only after 2000 px of scrolling, because each change makes the browser lay out the page.
-- `Pace` limits recurring work to a share of the time (rendering and overview 5 % each, page check 2 %), with a wait of at most two seconds. It applies to what the page does. What the user does, such as setting a star, is shown at once. Where the site removes messages from the page (`sitePage.removesMessages`) rendering doesn't wait, or a message could be missed.
+- `Pace` limits recurring work to a share of the time (rendering and overview 5 % each, with a wait of at most two seconds; page check 0.5 %, at most ten seconds). It applies to what the page does. What the user does, such as setting a star, is shown at once. Where the site removes messages from the page (`sitePage.removesMessages`) rendering doesn't wait, or a message could be missed.
 - The box in the overview is moved with `transform`, not `top`.
+- `ThreadRenderService.followAnswer`: while an answer is written, only the last message changes. Then only its text, its length badge and the overview are updated, once a second, because each change makes the browser draw another frame, which takes over 10 ms in a chat of 1000 prompts. The whole pass follows once nothing has changed for a second; until then the length in the title bar is that from before. Any other change, a search or a highlight in that message leads to the whole pass at once.
+- The overview reads all sizes before it moves its marks, and moves them only by half a pixel or more. If the first message and the one before the last have kept their distance, those between are not measured (`ThreadIndex.measureOffsets`).
 
 Measured in Chromium on simulated pages with the whole chat in the page, as the share of time the browser's main thread is busy:
 
@@ -99,6 +101,15 @@ Measured in Chromium on simulated pages with the whole chat in the page, as the 
 | 300 | an answer is written | 14 % | 42 % | 28 % |
 | 1000 | scrolling | 31 % | 92 % | 40 % |
 | 1000 | an answer is written | 46 % | 93 % | 65 % |
+
+The container's speed changes by the hour, so numbers from different runs can't be compared. For 0.8.18 the versions ran in turn, each time in a new browser (median of 5 rounds with 1000 prompts, 3 with 300), while an answer is written:
+
+| Prompts | without extension | 0.8.17 | 0.8.18 |
+|---|---|---|---|
+| 300 | 17 % | 35 % | 26 % |
+| 1000 | 57 % | 77 % | 72 % |
+
+Most of what is left is not script but the browser's work with the elements the extension adds, such as the rows of the toolbars.
 
 ### OverviewRulerController
 - In a chat that is loaded in parts, each message gets its place on the ruler once and keeps it, because the site keeps correcting the height of the chat. When the whole chat is known, the places follow the length of the texts. `anchors` converts between places and pixels. If places are far off, which happens while the chat is still unknown, all are set anew.

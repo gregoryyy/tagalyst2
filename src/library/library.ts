@@ -4,6 +4,7 @@
 /// <reference path="./sources.ts" />
 /// <reference path="./ask-view.ts" />
 /// <reference path="./chats-view.ts" />
+/// <reference path="./history-view.ts" />
 /// <reference path="./reading-view.ts" />
 /// <reference path="./meaning-view.ts" />
 /// <reference path="../shared/config.ts" />
@@ -18,6 +19,8 @@ class LibraryPage {
     private texts: TextRecord[] = [];
     private docs: LibraryDoc[] = [];
     private documents: Record<string, LabelDocument> = {};
+    /** By site, ids of its chats in the order of its list. */
+    private orders: Record<string, string[]> = {};
     private config: TagalystConfig = TAGALYST_DEFAULT_CONFIG;
     private choice: FacetChoice = {};
     private shown = LibraryPage.pageSize;
@@ -81,6 +84,26 @@ class LibraryPage {
         this.onView(shown);
     });
 
+    private readonly historyView = new HistoryView({
+        docs: () => this.docs,
+        orders: () => this.orders,
+        open: doc => this.open(doc),
+        filter: hits => LibrarySearch.filter(hits, this.historyChoice(), Date.now()),
+        showFilters: hits => this.renderFacets(hits, Date.now(), LibraryPage.historyFacets),
+        fail: err => this.fail(err),
+    }, shown => {
+        this.byId('found').hidden = shown;
+        this.byId('status').textContent = '';
+        this.onView(shown);
+    });
+
+    /** Those that say something about a whole chat. */
+    private static readonly historyFacets = ['site', 'project', 'tag'];
+
+    private historyChoice(): FacetChoice {
+        return Object.fromEntries(Object.entries(this.choice).filter(([name]) => LibraryPage.historyFacets.includes(name)));
+    }
+
     private readonly readingView = new ReadingView({
         send: command => this.send(command),
         chats: () => this.chats,
@@ -106,6 +129,11 @@ class LibraryPage {
             if (this.chatsView.isOpen) return;
             this.backToSearch();
             this.chatsView.show();
+        });
+        this.byId('history-start').addEventListener('click', () => {
+            if (this.historyView.isOpen) return;
+            this.backToSearch();
+            this.historyView.show();
         });
         this.byId('scope-more').addEventListener('click', () => this.byId('chats-start').click());
         this.byId('meaning-hint').querySelector('button')!.addEventListener('click', () => {
@@ -152,9 +180,10 @@ class LibraryPage {
             if (!document.hidden && Date.now() - this.loadedAt > 2000) this.load().catch(err => this.fail(err));
         });
         await this.load();
+        if (location.hash === '#history') this.byId('history-start').click();
         await this.sources.start();
         await this.readingView.start();
-        this.query.focus();
+        if (!this.historyView.isOpen) this.query.focus();
         await this.meaning.start();
         this.showScope();
     }
@@ -171,12 +200,12 @@ class LibraryPage {
     }
 
     private backToSearch() {
-        [this.documentView, this.askView, this.chatsView].forEach(view => view.close());
+        [this.documentView, this.askView, this.chatsView, this.historyView].forEach(view => view.close());
     }
 
     /** One view at a time; the search is what is there without another. */
     private onView(shown: boolean) {
-        const open = { 'ask-start': this.askView.isOpen, 'chats-start': this.chatsView.isOpen, documents: this.documentView.isOpen };
+        const open = { 'ask-start': this.askView.isOpen, 'chats-start': this.chatsView.isOpen, 'history-start': this.historyView.isOpen, documents: this.documentView.isOpen };
         Object.entries({ ...open, 'search-start': !Object.values(open).some(Boolean) }).forEach(([id, isOpen]) => {
             if (isOpen) this.byId(id).setAttribute('aria-current', 'page');
             else this.byId(id).removeAttribute('aria-current');
@@ -211,6 +240,8 @@ class LibraryPage {
         this.config = { ...TAGALYST_DEFAULT_CONFIG, ...all[TAGALYST_CONFIG_STORAGE_KEY] };
         this.chats = Object.fromEntries(Object.entries(all).filter(([key]) => key.startsWith(Records.PREFIX)));
         this.documents = Object.fromEntries(Object.entries(all).filter(([key]) => key.startsWith(LabelDocuments.PREFIX)));
+        this.orders = Object.fromEntries(Object.entries(all).filter(([key, order]) => key.startsWith(Records.ORDER_PREFIX) && Array.isArray(order))
+            .map(([key, order]) => [key.slice(Records.ORDER_PREFIX.length), order]));
         this.texts = texts;
         this.rebuild();
     }
@@ -251,6 +282,10 @@ class LibraryPage {
             this.chatsView.refresh();
             return;
         }
+        if (this.historyView.isOpen) {
+            this.historyView.refresh();
+            return;
+        }
         if (fromStart) this.shown = LibraryPage.pageSize;
         const now = Date.now();
         const query = this.query.value;
@@ -281,12 +316,14 @@ class LibraryPage {
 
     // Facets
 
-    private renderFacets(hits: LibraryHit[], now: number) {
+    private renderFacets(hits: LibraryHit[], now: number, names?: string[]) {
         const focused = (document.activeElement as HTMLElement)?.dataset?.facet;
-        this.byId('facets').replaceChildren(...libraryFacets.map(facet => {
+        this.byId('facets').replaceChildren(...libraryFacets.filter(({ name }) => !names || names.includes(name)).map(facet => {
             const counts = LibrarySearch.countFacet(hits, facet, this.choice, now);
             const chosen = this.choice[facet.name] || [];
-            if (!counts.length || (counts.length === 1 && !chosen.length)) return '';
+            // In the history one project is worth choosing, too, if not all chats are in it.
+            const narrows = counts.length > 1 || (!!names && counts[0]?.count < hits.length);
+            if (!counts.length || (!narrows && !chosen.length)) return '';
             const group = this.make('fieldset');
             group.append(this.make('legend', facet.label));
             const all = this.unfolded.has(facet.name) || counts.length <= 12;

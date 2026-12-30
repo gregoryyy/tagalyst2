@@ -32,6 +32,16 @@ class ThreadRenderService {
     private failures = 0;
     /** For what follows from changes of the page; what the user does is shown at once. */
     readonly pace = new Pace(0.05);
+    /** Messages with changes since the last pass; null for changes outside of messages. */
+    private readonly changed = new Set<HTMLElement | null>();
+    /** The index says what is in the page, apart from `changed`. */
+    private upToDate = false;
+    private quietTimer: number | null = null;
+    /** An answer that hasn't grown for this long is taken as finished. */
+    private static readonly QUIET_MS = 1000;
+    /** However little changes, the browser draws the page once more, which takes long in a long chat. */
+    private static readonly FOLLOW_MS = 1000;
+    private followed = -Infinity;
     private static readonly SEARCH_HIGHLIGHT = 'tagalyst-search';
 
     constructor(
@@ -64,6 +74,8 @@ class ThreadRenderService {
         this.threadKey = ctx.threadKey;
         this.threadAdapter = ctx.adapter;
         this.failures = 0;
+        this.upToDate = false;
+        this.changed.clear();
         const token = this.generation;
         this.scheduler.setRenderer(() => this.runRender(token));
     }
@@ -78,11 +90,55 @@ class ThreadRenderService {
         this.threadKey = null;
         this.threadAdapter = null;
         this.queued = false;
+        this.upToDate = false;
+        this.changed.clear();
+        this.stopQuietTimer();
         this.chatTexts?.reset();
         this.knownChat?.reset();
         this.startCandidate.key = '';
         this.threadIndex.reset();
         this.paintSearch([]);
+    }
+
+    noteChange(message: HTMLElement | null) {
+        this.changed.add(message);
+    }
+
+    /**
+     * Call after changes in the page. While an answer is written, only the last message changes, many
+     * times a second. Then only what depends on its text is done, once a second, and the whole pass once
+     * it is quiet.
+     * Returns false if the whole pass is needed now.
+     */
+    followAnswer(): boolean {
+        const [element] = this.changed;
+        const { items } = this.threadIndex;
+        const last = items[items.length - 1];
+        if (!this.upToDate || this.running || this.changed.size !== 1 || !element || !last?.mounted || last.adapter.element !== element) return false;
+        // These are places in the text.
+        if (this.focusService.getSearchQuery() || last.value.highlights?.length) return false;
+        if (this.configService.isNavToolbarEnabled() && !element.querySelector('.ext-toolbar-row')) return false;
+        this.stopQuietTimer();
+        this.quietTimer = window.setTimeout(() => this.requestRender(), ThreadRenderService.QUIET_MS);
+        const start = performance.now();
+        if (start - this.followed < ThreadRenderService.FOLLOW_MS) return true;
+        const adapter = DomMessageAdapter.for(element);
+        // Without an id of the site, the key comes from the text.
+        if (adapter.key !== last.key || adapter.role !== last.role) return false;
+        this.followed = start;
+        this.changed.clear();
+        this.threadIndex.grow(adapter);
+        this.messageMetaRegistry.update(element, { adapter });
+        this.toolbar.updateMessageLength(adapter);
+        this.chatTexts?.postpone();
+        this.overviewRulerController.follow();
+        if (!sitePage.removesMessages) this.pace.add(performance.now() - start);
+        return true;
+    }
+
+    private stopQuietTimer() {
+        if (this.quietTimer !== null) clearTimeout(this.quietTimer);
+        this.quietTimer = null;
     }
 
     /**
@@ -131,6 +187,9 @@ class ThreadRenderService {
         if (token !== this.generation) return;
         if (!this.container || !this.threadKey) return;
         let start = performance.now();
+        this.stopQuietTimer();
+        this.changed.clear();
+        this.upToDate = false;
         // Where the site removes messages, none may be missed. There are only a few at a time.
         const count = () => { if (!sitePage.removesMessages) this.pace.add(performance.now() - start); };
         try {
@@ -193,6 +252,7 @@ class ThreadRenderService {
             }
             this.topPanelController.updateSearchResultCount();
             this.failures = 0;
+            this.upToDate = true;
             this.chatTexts?.schedule(this.threadKey, chat, this.configService.keepsTexts());
             if (this.threadIndex.complete) {
                 // Not awaited: what is found shows up with the change in storage.
@@ -208,7 +268,6 @@ class ThreadRenderService {
         }
     }
 
-    /** Tells the index which part of the thread is in the page. */
     /** The first message, and since when nothing has come before it. */
     private startCandidate = { key: '', since: 0, timer: 0 };
     private static readonly START_MS = 2000;
@@ -232,6 +291,7 @@ class ThreadRenderService {
         return performance.now() - candidate.since >= ThreadRenderService.START_MS;
     }
 
+    /** Tells the index which part of the thread is in the page. */
     private updateIndex(messages: MountedMessage[]) {
         const scroll = new ScrollSpace(ScrollSpace.findScroller(this.container));
         const virtual = sitePage.unloadsMessages(scroll.el);

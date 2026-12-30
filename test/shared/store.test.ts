@@ -64,6 +64,16 @@ describe('TagalystStore', () => {
         expect(told).toEqual([[[KEY], 1], [['chat:chatgpt:2', 'chat:chatgpt:3'], 4], [null, 0]]);
     });
 
+    it('takes a new name by the user as a change, and the title of the site as none', async () => {
+        const change = (set: any) => store.handle({ type: 'chat.update', chat: { chatId: '1', path: '/c/1' }, change: { set } }, PAGE);
+        await change({ title: 'T' });
+        await change({ name: 'T' });
+        expect(await chat()).toMatchObject({ name: 'T' });
+        expect((await chat()).updatedAt).toBeUndefined();
+        await change({ name: 'Mine' });
+        expect((await chat()).updatedAt).toBe(1000);
+    });
+
     it('knows from two looks which chats to read again', () => {
         const before = { 'texts:a': '1', 'texts:b': '1' };
         expect(TextNews.between(before, before)).toEqual([]);

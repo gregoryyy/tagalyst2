@@ -129,6 +129,19 @@ Before, each text was kept a second time in lower case, and everything was read 
 
 So the search has no index of words: going through the texts is fast enough. Statistics are counted when they are shown, and not stored.
 
+### When something happened
+
+`savedAt` is when a message was first saved. For an old chat that is the time of its indexing, so it can't tell what was done last. The history uses, in this order:
+
+| Known | From | Shown as |
+|---|---|---|
+| `writtenAt` | The message was seen to come about: added at the end of a chat that was open, the first prompt after the page for a new chat, or an answer that got longer at least three times (`WrittenTimes`). Or a history file has its time. | 14:20 |
+| `savedAt`, more than a minute after the first message of the chat and behind all that was there then | The chat was read again and had gone on. | by 14:20 |
+| `changedAt` of a chat that was not read since | The site's list has moved it up. | by 14:20, not indexed again yet |
+| nothing | | under “without a date”, in the order of the site's list |
+
+Changes of marks are dated by `updatedAt`. Known limits: a chat with one prompt that is opened from the site's search on the page for a new chat can be taken for new. A new version of an old prompt is dated only while its answer is being written. History files that were added before 0.8.19 have to be added again to give their dates.
+
 ## Copy in a folder
 
 "Keep a copy in a folder…" writes the library to a folder the user chooses:

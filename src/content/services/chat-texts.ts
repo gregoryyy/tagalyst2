@@ -15,6 +15,7 @@ class ChatTextService {
     /** The store knows that it has the whole chat. */
     private saidComplete = false;
     private threadKey = '';
+    private last: [string, ChatRecord | null, boolean] | null = null;
     /** What was saved of each message, to send only what is new. */
     private readonly sent = new Map<string, string>();
 
@@ -24,6 +25,7 @@ class ChatTextService {
     schedule(threadKey: string, chat: ChatRecord | null, keepTexts: boolean) {
         if (threadKey !== this.threadKey) this.reset();
         this.threadKey = threadKey;
+        this.last = [threadKey, chat, keepTexts];
         if (this.timer) clearTimeout(this.timer);
         const run = ++this.run;
         this.timer = window.setTimeout(() => {
@@ -32,6 +34,11 @@ class ChatTextService {
             this.capture(run, chat, keepTexts).catch(err => console.error('[tagalyst] saving texts failed', err))
                 .finally(() => { this.working -= 1; });
         }, ChatTextService.quietMs);
+    }
+
+    /** Call when a message goes on: its text is not to be saved yet. */
+    postpone() {
+        if (this.last) this.schedule(...this.last);
     }
 
     /** Everything seen so far is saved. */
@@ -55,6 +62,7 @@ class ChatTextService {
         if (this.timer) clearTimeout(this.timer);
         this.timer = null;
         this.threadKey = '';
+        this.last = null;
         this.sent.clear();
         this.saidComplete = false;
     }
@@ -71,6 +79,7 @@ class ChatTextService {
                 if (run !== this.run) return;
                 sliceEnd = performance.now() + ChatTextService.sliceMs;
             }
+            const writtenAt = this.index.written.at(items[i].key);
             const { adapter, key, gapBefore, markdown, stored, size } = items[i];
             if (stored) continue;
             // Without the texts, only what belongs to a mark is of use.
@@ -79,12 +88,12 @@ class ChatTextService {
             const prev = i > 0 ? (gapBefore ? undefined : items[i - 1].key) : (complete ? null : undefined);
             // Formulas and diagrams can be drawn after the text is there.
             const drawn = items[i].mounted ? adapter.element.querySelectorAll('svg, .katex, pre').length : markdown?.length;
-            const state = [drawn, adapter.getText().length, Utils.hashString(adapter.getText()), ordinal, prev,
+            const state = [drawn, adapter.getText().length, Utils.hashString(adapter.getText()), ordinal, prev, writtenAt,
                 // A little higher or lower is not worth saving.
                 size ? Math.round(5 * Math.log(size.height)) : ''].join('|');
             if (this.sent.get(key) === state) continue;
             if (!items[i].mounted && markdown === null) continue;
-            batch.push(this.storage.describe(adapter, { ordinal, prev, ...(prev === null ? { start: true } : {}), ...size, ...(items[i].mounted ? {} : { text: markdown! }) }));
+            batch.push(this.storage.describe(adapter, { ordinal, prev, ...(prev === null ? { start: true } : {}), ...(writtenAt ? { writtenAt } : {}), ...size, ...(items[i].mounted ? {} : { text: markdown! }) }));
             this.sent.set(key, state);
         }
         for (let at = 0; at < batch.length; at += ChatTextService.batchSize) {

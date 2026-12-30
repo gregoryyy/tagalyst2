@@ -13,6 +13,7 @@
         <nav aria-label="Views">
             <button id="search-start" type="button" aria-current="page" title="Find words in your saved chats">Search</button>
             <button id="ask-start" type="button" title="Put a question to ChatGPT, Claude or Gemini, with excerpts from your chats">Ask AI</button>
+            <button id="history-start" type="button" title="What you did last, in whichever chat, project or site">History</button>
             <button id="chats-start" type="button" title="Which chats can be searched, and how to add more">Index</button>
             <button id="documents" type="button" title="Put the messages with one label together">Documents</button>
         </nav>
@@ -47,6 +48,19 @@
                 <label class="ask-chats"><input type="checkbox" id="ask-chats" checked><span id="ask-chats-label"></span></label>
                 <p id="ask-count"></p>
                 <div id="ask-sources"></div>
+            </section>
+            <section id="history" aria-label="History" hidden>
+                <h2>What you did last</h2>
+                <p>Across all sites and projects, newest first. A title opens the chat at that place.</p>
+                <div id="history-days"></div>
+                <p id="history-empty">Nothing with a date yet. From now on Tagalyst notes the time when you write in a chat.</p>
+                <button id="history-more" type="button" hidden>Show more</button>
+                <details id="history-undated" hidden>
+                    <summary></summary>
+                    <p>These were there before Tagalyst first saw them, and the sites don't say when they were written. A history file dates them: see “Add history…” under Index. Until then they are in the order of the site's list, as far as it is known.</p>
+                    <ul></ul>
+                    <button id="history-undated-more" type="button">Show more</button>
+                </details>
             </section>
             <section id="chats" aria-label="Index" hidden>
                 <h2>What Tagalyst knows</h2>
@@ -136,6 +150,8 @@
     <script src="library/ask-view.js"></script>
     <script src="library/statistics.js"></script>
     <script src="library/chats-view.js"></script>
+    <script src="library/history.js"></script>
+    <script src="library/history-view.js"></script>
     <script src="worker/reader.js"></script>
     <script src="library/reading-view.js"></script>
     <script src="library/library.js"></script>

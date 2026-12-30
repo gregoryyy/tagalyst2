@@ -117,11 +117,14 @@ class TextStore {
         const gone: string[] = [];
         messages.forEach(message => {
             const old = known.get(message.key);
+            // What was here already has not just been written.
+            const writtenAt = old ? old.writtenAt : message.writtenAt;
             const next: TextRecord = {
-                ...old, ...message, chat,
+                ...old, ...message, chat, writtenAt,
                 savedAt: old?.savedAt ?? now,
                 updatedAt: old && old.text === message.text ? old.updatedAt : now,
             };
+            if (writtenAt === undefined) delete next.writtenAt;
             if (JSON.stringify(old) !== JSON.stringify(next)) put.push(next);
             if (message.lasting || message.prev === undefined) return;
             // Without an id of its own, a message that has changed looks like a new one in the same place.
@@ -140,9 +143,15 @@ class TextStore {
             const known = new Map((await this.ofChat(chat)).map(text => [text.key, text]));
             texts.filter(text => text.chat === chat).forEach(text => {
                 const old = known.get(text.key);
-                if (!old || old.updatedAt < text.updatedAt) put.push(old ? { ...text, savedAt: Math.min(old.savedAt, text.savedAt) } : text);
-                // A history knows when a message was written, the page doesn't.
-                else if (text.savedAt < old.savedAt) put.push({ ...old, savedAt: text.savedAt });
+                if (!old) {
+                    put.push(text);
+                    return;
+                }
+                const isNewer = old.updatedAt < text.updatedAt;
+                // A history knows when a message was written, the page often doesn't.
+                const writtenAt = text.writtenAt ?? old.writtenAt;
+                if (!isNewer && text.savedAt >= old.savedAt && writtenAt === old.writtenAt) return;
+                put.push({ ...(isNewer ? text : old), savedAt: Math.min(old.savedAt, text.savedAt), ...(writtenAt === undefined ? {} : { writtenAt }) });
             });
         }
         await this.write(put, []);

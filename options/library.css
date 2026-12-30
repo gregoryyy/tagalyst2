@@ -162,3 +162,18 @@ mark { background: var(--found); color: inherit; border-radius: 2px; }
     #facets { display: flex; gap: 22px; overflow-x: auto; }
     fieldset { flex: 0 0 auto; min-width: 130px; }
 }
+
+#history ul { margin: 0; padding: 0; list-style: none; }
+#history section { margin: 22px 0 0; }
+#history section li { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+#history section h2 { margin: 0 0 6px; }
+#history time { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+#history li p { margin: 2px 0; overflow-wrap: anywhere; }
+#history small, #history .place, #history details p { color: var(--muted); font-size: 14px; }
+#history .place { margin-left: 8px; }
+#history .open { padding: 0; border: 0; background: none; color: var(--link); font-weight: 600; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+#history .open:hover { text-decoration: underline; }
+#history details { margin-top: 28px; }
+#history details li { padding: 5px 0; }
+#history summary { cursor: pointer; font-weight: 600; }
+#history-more, #history-undated-more { margin-top: 12px; }

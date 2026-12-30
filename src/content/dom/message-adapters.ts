@@ -22,10 +22,11 @@ class DomMessageAdapter implements MessageAdapter {
         return adapter;
     }
 
-    /** Call when something inside the message has changed. */
-    static invalidate(node: Node) {
+    /** Call when something has changed. Returns the message it is in, if it is in one. */
+    static invalidate(node: Node): HTMLElement | null {
         const message = sitePage.closestMessage(node);
         if (message) DomMessageAdapter.cache.delete(message);
+        return message;
     }
 
     constructor(readonly element: HTMLElement) {
